@@ -1,7 +1,7 @@
 import torch
 
 
-class InterfaceLoss:
+class MaxwellPDELoss:
     def __init__(self, electro_magnetic_pinn=None, L0=0.1, H0=800000.0, nu0=795774.715459):
         self.electro_magnetic_pinn = electro_magnetic_pinn
         self._L0 = L0
@@ -26,146 +26,60 @@ class InterfaceLoss:
             return self.electro_magnetic_pinn.simulation_domain_engine_instance.nu0
         return self._nu0
 
-    def _compute_normals_and_tangents_from_outline(self, domain, surf_pts):
-        start_pts = domain.precomputed_edge_starts.to(device=surf_pts.device, dtype=surf_pts.dtype)
-        edge_vecs = domain.precomputed_edge_vecs.to(device=surf_pts.device, dtype=surf_pts.dtype)
-        edge_lens = domain.precomputed_edge_lens.to(device=surf_pts.device, dtype=surf_pts.dtype)
-        unit_tangents = domain.precomputed_unit_tangents.to(device=surf_pts.device, dtype=surf_pts.dtype)
-        unit_normals = domain.precomputed_unit_normals.to(device=surf_pts.device, dtype=surf_pts.dtype)
+    def compute_linear_pde_residual(self, xy, A_z_star, nu_phys, J_z, H_cx, H_cy, nu_star_net=None):
+        grad_Az = torch.autograd.grad(
+            outputs=A_z_star,
+            inputs=xy,
+            grad_outputs=torch.ones_like(A_z_star),
+            create_graph=True
+        )[0]
 
-        pt_to_start = surf_pts.unsqueeze(1) - start_pts.unsqueeze(0)
-        denom = (edge_lens.squeeze(1) ** 2 + 1e-12).unsqueeze(0)
-        proj = torch.clamp(torch.sum(pt_to_start * edge_vecs.unsqueeze(0), dim=2) / denom, 0.0, 1.0)
-        closest = start_pts.unsqueeze(0) + proj.unsqueeze(-1) * edge_vecs.unsqueeze(0)
-        dist_sq = torch.sum((surf_pts.unsqueeze(1) - closest) ** 2, dim=2)
-        edge_idx = torch.argmin(dist_sq, dim=1)
+        Bx_star = grad_Az[:, 1:2] * self.L0
+        By_star = -grad_Az[:, 0:1] * self.L0
 
-        t_edge = torch.gather(proj, 1, edge_idx.unsqueeze(1)).detach()
-        corner_w = (torch.tanh(12.0 * t_edge) * torch.tanh(12.0 * (1.0 - t_edge))).detach()
+        if nu_star_net is not None:
+            nu_star = nu_star_net
+        else:
+            nu_star = nu_phys / self.nu0
 
-        if self.electro_magnetic_pinn is not None:
+        H_cx_star = H_cx / self.H0
+        H_cy_star = H_cy / self.H0
+
+        Hx_star = nu_star * Bx_star - H_cx_star
+        Hy_star = nu_star * By_star - H_cy_star
+
+        grad_Hx = torch.autograd.grad(
+            outputs=Hx_star,
+            inputs=xy,
+            grad_outputs=torch.ones_like(Hx_star),
+            create_graph=True
+        )[0]
+
+        grad_Hy = torch.autograd.grad(
+            outputs=Hy_star,
+            inputs=xy,
+            grad_outputs=torch.ones_like(Hy_star),
+            create_graph=True
+        )[0]
+
+        dHy_dx_star = grad_Hy[:, 0:1] * self.L0
+        dHx_dy_star = grad_Hx[:, 1:2] * self.L0
+
+        J_z_star = (J_z * self.L0) / self.H0
+        residual = (dHy_dx_star - dHx_dy_star) - J_z_star
+        return residual
+
+    def compute_fading_weight(self, domain, pts):
+        beta = float(getattr(domain.training_config, 'pde_fading_beta', 0.0))
+        if beta <= 0.0 or pts.shape[0] == 0:
+            return torch.ones((pts.shape[0], 1), device=pts.device, dtype=pts.dtype)
+
+        if getattr(domain, 'domain_name', '') == 'background' and self.electro_magnetic_pinn is not None:
             sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
-            mat_verts = []
-            for d in sim_domain.domains_list:
-                if getattr(d, 'domain_name', '') != 'background':
-                    verts = getattr(d, 'all_vertices_tensor', None)
-                    if verts is None:
-                        verts = d.outline_tensor
-                    if verts is not None:
-                        mat_verts.append(verts.to(device=surf_pts.device, dtype=surf_pts.dtype))
-            if mat_verts:
-                all_verts = torch.cat(mat_verts, dim=0)
-                v_dists = torch.cdist(surf_pts.detach(), all_verts, p=2.0)
-                min_v_dist, _ = torch.min(v_dists, dim=1, keepdim=True)
-                vertex_w = (torch.tanh(25.0 * (min_v_dist / self.L0)) ** 2).detach()
-                corner_w = corner_w * vertex_w
-
-        nx = unit_normals[edge_idx, 0:1].detach()
-        ny = unit_normals[edge_idx, 1:2].detach()
-        tx = unit_tangents[edge_idx, 0:1].detach()
-        ty = unit_tangents[edge_idx, 1:2].detach()
-        return nx, ny, tx, ty, corner_w
-
-    def compute_pointwise_pair_components(self, key_a, domain_a, key_b, domain_b, pts):
-        if pts.shape[0] == 0:
-            empty = torch.empty((0, 1), device=pts.device, dtype=pts.dtype)
-            return empty, empty, empty
-
-        model = self.electro_magnetic_pinn.pinn_architecture_instance
-        nx, ny, tx, ty, corner_w = self._compute_normals_and_tangents_from_outline(domain_a, pts)
-
-        if domain_b is not None and getattr(domain_b, 'domain_name', '') != 'background':
-            _, _, _, _, corner_w_b = self._compute_normals_and_tangents_from_outline(domain_b, pts)
-            corner_w = torch.minimum(corner_w, corner_w_b)
-
-        Az_a = model.forward_network(key_a, pts)
-        Az_b = model.forward_network(key_b, pts)
-
-        err_val = (Az_a - Az_b) ** 2
-
-        grad_a = torch.autograd.grad(
-            outputs=Az_a,
-            inputs=pts,
-            grad_outputs=torch.ones_like(Az_a),
-            create_graph=True
-        )[0]
-
-        grad_b = torch.autograd.grad(
-            outputs=Az_b,
-            inputs=pts,
-            grad_outputs=torch.ones_like(Az_b),
-            create_graph=True
-        )[0]
-
-        Bx_a_star = grad_a[:, 1:2] * self.L0
-        By_a_star = -grad_a[:, 0:1] * self.L0
-        Bx_b_star = grad_b[:, 1:2] * self.L0
-        By_b_star = -grad_b[:, 0:1] * self.L0
-
-        Bn_a_star = Bx_a_star * nx + By_a_star * ny
-        Bn_b_star = Bx_b_star * nx + By_b_star * ny
-        err_Bn = corner_w * ((Bn_a_star - Bn_b_star) ** 2)
-
-        if hasattr(model, 'nu_networks') and key_a in model.nu_networks:
-            nu_a_star = model.forward_nu_network(key_a, pts)
+            sdf = sim_domain.compute_global_signed_distance_field(pts).view(-1, 1)
         else:
-            B_mag_a_phys = torch.sqrt(Bx_a_star**2 + By_a_star**2 + 1e-12) * (self.H0 / self.nu0)
-            nu_a_star = domain_a.evaluate_reluctivity(pts, B_magnitude_tensor=B_mag_a_phys, is_nonlinear=None) / self.nu0
+            sdf = domain.compute_signed_distance_field(pts).view(-1, 1)
 
-        hx_a, hy_a = domain_a.evaluate_magnetization_vector(pts)
-        hx_a_star = hx_a / self.H0
-        hy_a_star = hy_a / self.H0
-
-        if domain_b is not None and getattr(domain_b, 'domain_name', '') != 'background':
-            if hasattr(model, 'nu_networks') and key_b in model.nu_networks:
-                nu_b_star = model.forward_nu_network(key_b, pts)
-            else:
-                B_mag_b_phys = torch.sqrt(Bx_b_star**2 + By_b_star**2 + 1e-12) * (self.H0 / self.nu0)
-                nu_b_star = domain_b.evaluate_reluctivity(pts, B_magnitude_tensor=B_mag_b_phys, is_nonlinear=None) / self.nu0
-            hx_b, hy_b = domain_b.evaluate_magnetization_vector(pts)
-            hx_b_star = hx_b / self.H0
-            hy_b_star = hy_b / self.H0
-        else:
-            nu_b_star = torch.ones_like(nu_a_star)
-            hx_b_star = torch.zeros_like(hx_a_star)
-            hy_b_star = torch.zeros_like(hy_a_star)
-
-        Hx_a_star = nu_a_star * Bx_a_star - hx_a_star
-        Hy_a_star = nu_a_star * By_a_star - hy_a_star
-        Hx_b_star = nu_b_star * Bx_b_star - hx_b_star
-        Hy_b_star = nu_b_star * By_b_star - hy_b_star
-
-        Ht_a_star = Hx_a_star * tx + Hy_a_star * ty
-        Ht_b_star = Hx_b_star * tx + Hy_b_star * ty
-
-        err_Ht = corner_w * ((Ht_a_star - Ht_b_star) ** 2)
-
-        return err_val, err_Bn, err_Ht
-
-    def _compute_pair_components(self, key_a, domain_a, key_b, domain_b, pts):
-        if pts.shape[0] == 0:
-            zero = torch.tensor(0.0, device=pts.device)
-            return zero, zero, zero, zero
-
-        err_val, err_Bn, err_Ht = self.compute_pointwise_pair_components(
-            key_a, domain_a, key_b, domain_b, pts
-        )
-
-        loss_val = torch.mean(err_val)
-        loss_Bn = torch.mean(err_Bn)
-        loss_Ht = torch.mean(err_Ht)
-
-        w_az = float(getattr(domain_a.training_config, 'interface_potential_weight', 1.0))
-        w_bn = float(getattr(domain_a.training_config, 'interface_bn_weight', 1.0))
-        w_ht = float(getattr(domain_a.training_config, 'interface_ht_weight', 1.0))
-
-        weighted_interface = w_az * loss_val + w_bn * loss_Bn + w_ht * loss_Ht
-        return weighted_interface, loss_val, loss_Bn, loss_Ht
-
-    def compute_loss_components(self, network_key, domain, surf_pts, background_key='background'):
-        bg_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance.background_domain
-        return self._compute_pair_components(network_key, domain, background_key, bg_domain, surf_pts)
-
-    def compute_loss(self, network_key, domain, surf_pts, background_key='background'):
-        weighted_interface, _, _, _ = self.compute_loss_components(network_key, domain, surf_pts, background_key)
-        return weighted_interface
+        dist_norm = torch.abs(sdf) / max(self.L0, 1e-12)
+        fading_w = 1.0 - torch.exp(-beta * dist_norm)
+        return fading_w.detach()
