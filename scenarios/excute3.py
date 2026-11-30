@@ -74,6 +74,8 @@ def main():
     pinn_model.visualization_config.az_scale = "linear"
     pinn_model.visualization_config.az_vmin = None
     pinn_model.visualization_config.az_vmax = None
+    pinn_model.visualization_config.b_mag_vmin = 0.0
+    pinn_model.visualization_config.b_mag_vmax = 0.03
 
     pinn_model.training_config.enable_curriculum_weighting = False
     pinn_model.training_config.curriculum_steepness = 15.0
