@@ -109,14 +109,16 @@ class SimulationDomain:
         domain_name: str,
         material_name: Optional[str] = None,
         outline: Optional[list] = None,
-        coercive_direction: Optional[Tuple[float, float]] = None
+        coercive_direction: Optional[Tuple[float, float]] = None,
+        holes: Optional[list] = None
     ) -> MaterialDomain:
         return _create_material_domain_fn.create_material_domain(
             self,
             domain_name=domain_name,
             material_name=material_name,
             outline=outline,
-            coercive_direction=coercive_direction
+            coercive_direction=coercive_direction,
+            holes=holes
         )
 
     def build_background_domain(

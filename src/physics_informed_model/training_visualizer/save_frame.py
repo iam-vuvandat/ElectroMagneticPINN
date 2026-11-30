@@ -181,6 +181,16 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
                     closed_poly[:, 0], closed_poly[:, 1],
                     color=color, linestyle=linestyle, linewidth=linewidth, alpha=alpha, zorder=5
                 )
+                holes_cfg = getattr(dom.geometry_config, 'holes', None)
+                if holes_cfg:
+                    for hole_outline in holes_cfg:
+                        if hole_outline is not None and len(hole_outline) >= 3:
+                            hole_arr = np.array(hole_outline)
+                            closed_hole = np.vstack([hole_arr, hole_arr[0]])
+                            ax_target.plot(
+                                closed_hole[:, 0], closed_hole[:, 1],
+                                color=color, linestyle=linestyle, linewidth=linewidth, alpha=alpha, zorder=5
+                            )
 
     ax_pts = axs[0, 0]
     ax_pts.set_title("Collocation point", fontsize=11, fontweight='bold')

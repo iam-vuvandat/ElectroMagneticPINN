@@ -65,6 +65,13 @@ def display_simulation_domain(simulation_domain_instance, x_boundaries_tuple=Non
                 outline = np.array(domain.geometry_config.outline)
                 closed_poly = np.vstack([outline, outline[0]])
                 ax.plot(closed_poly[:, 0], closed_poly[:, 1], color='#111111', linestyle='--', linewidth=1.2, alpha=0.9, zorder=5)
+                holes_cfg = getattr(domain.geometry_config, 'holes', None)
+                if holes_cfg:
+                    for hole_outline in holes_cfg:
+                        if hole_outline is not None and len(hole_outline) >= 3:
+                            hole_arr = np.array(hole_outline)
+                            closed_hole = np.vstack([hole_arr, hole_arr[0]])
+                            ax.plot(closed_hole[:, 0], closed_hole[:, 1], color='#111111', linestyle='--', linewidth=1.2, alpha=0.9, zorder=5)
 
     palette = ['#4E79A7', '#F28E2B', '#E15759', '#76B7B2', '#59A14F', '#EDC948', '#B07AA1']
     color_list = [palette[(i - 1) % len(palette)] for i in range(1, total_domains)]
@@ -90,7 +97,6 @@ def display_simulation_domain(simulation_domain_instance, x_boundaries_tuple=Non
     axs[0, 0].set_aspect('equal')
     axs[0, 0].grid(True, linestyle=':', alpha=0.4)
 
-    # Relative Permeability trên thang Loga
     v_max_mur = max(float(np.max(mu_r_clamped)), 10.0)
     im_mur = axs[0, 1].imshow(
         mu_r_clamped, extent=exact_extent, origin='lower', interpolation='nearest',

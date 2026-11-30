@@ -23,7 +23,8 @@ class MaterialDomain:
         self.domain_name = domain_name
         
         self.geometry_config = SimpleNamespace(
-            outline=None
+            outline=None,
+            holes=None
         )
         
         self.physics_config = SimpleNamespace(
@@ -60,6 +61,8 @@ class MaterialDomain:
         )
         
         self.outline_tensor: Optional[torch.Tensor] = None
+        self.hole_tensors: List[torch.Tensor] = []
+        self.all_vertices_tensor: Optional[torch.Tensor] = None
         self.section_area: float = 0.0
         self.current_density: Union[float, Any] = 0.0
         self.coercive_magnitude: float = 0.0
@@ -69,6 +72,23 @@ class MaterialDomain:
         self.precomputed_edge_lens: Optional[torch.Tensor] = None
         self.precomputed_unit_tangents: Optional[torch.Tensor] = None
         self.precomputed_unit_normals: Optional[torch.Tensor] = None
+
+    def add_hole(self, hole: Union["MaterialDomain", list]) -> "MaterialDomain":
+        if hasattr(hole, "geometry_config"):
+            hole_outline = hole.geometry_config.outline
+        else:
+            hole_outline = hole
+
+        if hole_outline is None or len(hole_outline) < 3:
+            raise ValueError(f"Error: Hole outline for domain '{self.domain_name}' must have at least 3 vertices.")
+
+        if self.geometry_config.holes is None:
+            self.geometry_config.holes = []
+        self.geometry_config.holes.append(hole_outline)
+
+        if self.outline_tensor is not None:
+            self.build_domain()
+        return self
 
     def assign_material(self, material_name: str = "air") -> "MaterialDomain":
         return _assign_material_module.assign_material(self, material_name=material_name)
@@ -94,7 +114,15 @@ class MaterialDomain:
     def compute_signed_distance_field(self, points_tensor: torch.Tensor) -> torch.Tensor:
         if self.outline_tensor is None:
             raise RuntimeError(f"Domain '{self.domain_name}' has not called build_domain().")
-        return compute_polygon_signed_distance_field(self.outline_tensor, points_tensor)
+        sdf_outer = compute_polygon_signed_distance_field(self.outline_tensor, points_tensor)
+        if not self.hole_tensors:
+            return sdf_outer
+        hole_sdfs = [
+            compute_polygon_signed_distance_field(hole_tensor, points_tensor)
+            for hole_tensor in self.hole_tensors
+        ]
+        min_hole_sdf = torch.stack(hole_sdfs, dim=0).min(dim=0).values
+        return torch.maximum(sdf_outer, -min_hole_sdf)
 
     def evaluate_reluctivity(
         self,

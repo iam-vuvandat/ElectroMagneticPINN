@@ -62,9 +62,12 @@ class CollocationSampler:
         return pts
 
     def _build_split_subsegments(self, domain_object):
-        outline = np.array(domain_object.geometry_config.outline, dtype=np.float64)
-        edge_starts = outline
-        edge_ends = np.roll(edge_starts, shift=-1, axis=0)
+        polygons = [np.array(domain_object.geometry_config.outline, dtype=np.float64)]
+        holes_cfg = getattr(domain_object.geometry_config, 'holes', None)
+        if holes_cfg:
+            for hole_outline in holes_cfg:
+                if hole_outline is not None and len(hole_outline) >= 3:
+                    polygons.append(np.array(hole_outline, dtype=np.float64))
 
         other_vertices = []
         if self.electro_magnetic_pinn is not None:
@@ -73,35 +76,46 @@ class CollocationSampler:
                 if d is not domain_object and getattr(d, 'domain_name', '') != 'background':
                     if d.geometry_config.outline is not None:
                         other_vertices.append(np.array(d.geometry_config.outline, dtype=np.float64))
+                    d_holes = getattr(d.geometry_config, 'holes', None)
+                    if d_holes:
+                        for h_out in d_holes:
+                            if h_out is not None and len(h_out) >= 3:
+                                other_vertices.append(np.array(h_out, dtype=np.float64))
         all_other_verts = np.vstack(other_vertices) if other_vertices else np.empty((0, 2), dtype=np.float64)
 
         sub_starts = []
         sub_ends = []
-        for s_pt, e_pt in zip(edge_starts, edge_ends):
-            vec = e_pt - s_pt
-            seg_len_sq = float(np.dot(vec, vec))
-            if seg_len_sq <= 1e-16:
-                continue
-            t_splits = [0.0, 1.0]
-            if all_other_verts.shape[0] > 0:
-                rel = all_other_verts - s_pt
-                t_proj = np.dot(rel, vec) / seg_len_sq
-                valid_t = (t_proj > 1e-3) & (t_proj < 1.0 - 1e-3)
-                if np.any(valid_t):
-                    cand_t = t_proj[valid_t]
-                    cand_verts = all_other_verts[valid_t]
-                    proj_pts = s_pt + cand_t[:, None] * vec[None, :]
-                    dists = np.linalg.norm(cand_verts - proj_pts, axis=1)
-                    on_edge = dists <= 1e-5
-                    if np.any(on_edge):
-                        t_splits.extend(cand_t[on_edge].tolist())
-            t_unique = np.unique(np.round(np.array(t_splits, dtype=np.float64), decimals=6))
-            t_unique.sort()
-            for idx in range(len(t_unique) - 1):
-                t0, t1 = t_unique[idx], t_unique[idx + 1]
-                if t1 - t0 > 1e-4:
-                    sub_starts.append(s_pt + t0 * vec)
-                    sub_ends.append(s_pt + t1 * vec)
+        for poly in polygons:
+            edge_starts = poly
+            edge_ends = np.roll(edge_starts, shift=-1, axis=0)
+            for s_pt, e_pt in zip(edge_starts, edge_ends):
+                vec = e_pt - s_pt
+                seg_len_sq = float(np.dot(vec, vec))
+                if seg_len_sq <= 1e-16:
+                    continue
+                t_splits = [0.0, 1.0]
+                if all_other_verts.shape[0] > 0:
+                    rel = all_other_verts - s_pt
+                    t_proj = np.dot(rel, vec) / seg_len_sq
+                    valid_t = (t_proj > 1e-3) & (t_proj < 1.0 - 1e-3)
+                    if np.any(valid_t):
+                        cand_t = t_proj[valid_t]
+                        cand_verts = all_other_verts[valid_t]
+                        proj_pts = s_pt + cand_t[:, None] * vec[None, :]
+                        dists = np.linalg.norm(cand_verts - proj_pts, axis=1)
+                        on_edge = dists <= 1e-5
+                        if np.any(on_edge):
+                            t_splits.extend(cand_t[on_edge].tolist())
+                t_unique = np.unique(np.round(np.array(t_splits, dtype=np.float64), decimals=6))
+                t_unique.sort()
+                for idx in range(len(t_unique) - 1):
+                    t0, t1 = t_unique[idx], t_unique[idx + 1]
+                    if t1 - t0 > 1e-4:
+                        sub_starts.append(s_pt + t0 * vec)
+                        sub_ends.append(s_pt + t1 * vec)
+
+        if not sub_starts:
+            return np.empty((0, 2), dtype=np.float32), np.empty((0, 2), dtype=np.float32)
 
         return np.array(sub_starts, dtype=np.float32), np.array(sub_ends, dtype=np.float32)
 
