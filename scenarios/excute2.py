@@ -37,9 +37,9 @@ plt.rcParams.update({
 
 
 def main():
-    output_dir = Path(parent_directory) / "figure_closed_core_coil_test"
+    output_dir = Path(parent_directory) / "figure_closed_core_coil_excute4"
     output_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_name = "closed_core_coil_model"
+    checkpoint_name = "closed_core_coil_excute4_model"
 
     iron_core_outline = [[-0.03, -0.05], [0.07, -0.05], [0.07, 0.05], [-0.03, 0.05]]
     iron_core_hole = [[-0.015, -0.035], [0.055, -0.035], [0.055, 0.035], [-0.015, 0.035]]
@@ -78,6 +78,8 @@ def main():
     pinn_model.visualization_config.az_scale = "linear"
     pinn_model.visualization_config.az_vmin = None
     pinn_model.visualization_config.az_vmax = None
+    pinn_model.visualization_config.b_mag_vmin = None
+    pinn_model.visualization_config.b_mag_vmax = None
 
     pinn_model.training_config.enable_curriculum_weighting = False
     pinn_model.training_config.curriculum_steepness = 15.0
