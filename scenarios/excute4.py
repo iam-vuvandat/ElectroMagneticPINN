@@ -51,12 +51,12 @@ print("[1/4] PINN MODEL & DUAL-COIL WITH CENTRAL IRON BAR GEOMETRY SETUP")
 pinn_model = ElectroMagneticPINN()
 sim_domain = pinn_model.simulation_domain_engine_instance
 
-sim_domain.physics_config.scale_L0 = 0.12
+sim_domain.physics_config.scale_L0 = 0.08
 sim_domain.physics_config.scale_H0 = 450000.0
 sim_domain.physics_config.scale_nu0 = 795774.715459
 sim_domain.physics_config.allow_overlapping_domains = False
-sim_domain.x_boundaries_tuple = (-0.12, 0.12)
-sim_domain.y_boundaries_tuple = (-0.12, 0.12)
+sim_domain.x_boundaries_tuple = (-0.08, 0.08)
+sim_domain.y_boundaries_tuple = (-0.08, 0.08)
 
 sim_domain.boundary.physics_config.enforce_method = "soft_loss"
 sim_domain.boundary.physics_config.potential_value = 0.0
