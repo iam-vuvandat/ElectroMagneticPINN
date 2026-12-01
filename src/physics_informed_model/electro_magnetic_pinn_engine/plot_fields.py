@@ -92,8 +92,10 @@ def plot_fields(pinn_instance, resolution=180, save_path=None, show=False, figsi
     axs[0, 0].set_title(r"Magnetic Vector Potential ($A_z$)")
     axs[0, 0].set_aspect('equal')
 
-    b_min = vis_cfg.b_mag_vmin if vis_cfg.b_mag_vmin is not None else 0.0
-    b_max = vis_cfg.b_mag_vmax if vis_cfg.b_mag_vmax is not None else (1800.0 if b_unit == "mTesla" else 1.8)
+    b_min = float(vis_cfg.b_mag_vmin) if getattr(vis_cfg, 'b_mag_vmin', None) is not None else 0.0
+    b_max = float(vis_cfg.b_mag_vmax) if getattr(vis_cfg, 'b_mag_vmax', None) is not None else float(np.max(B_mag_grid))
+    if b_max <= b_min:
+        b_max = b_min + 1e-12
     b_mag_clamped = np.clip(B_mag_grid, b_min, b_max)
     
     num_div = getattr(vis_cfg, 'b_mag_number_of_division', None)

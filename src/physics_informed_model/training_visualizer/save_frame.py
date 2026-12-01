@@ -382,8 +382,10 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     B_mag_plot = B_mag_numpy * b_scale
     unit_str = "mTesla" if b_unit == "mTesla" else "T"
 
-    b_min = vis_cfg.b_mag_vmin if vis_cfg.b_mag_vmin is not None else 0.0
-    b_max = vis_cfg.b_mag_vmax if vis_cfg.b_mag_vmax is not None else (1800.0 if b_unit == "mTesla" else 1.8)
+    b_min = float(vis_cfg.b_mag_vmin) if getattr(vis_cfg, 'b_mag_vmin', None) is not None else 0.0
+    b_max = float(vis_cfg.b_mag_vmax) if getattr(vis_cfg, 'b_mag_vmax', None) is not None else float(np.max(B_mag_plot))
+    if b_max <= b_min:
+        b_max = b_min + 1e-12
     b_mag_clamped = np.clip(B_mag_plot, b_min, b_max)
     num_div = getattr(vis_cfg, 'b_mag_number_of_division', None)
 
