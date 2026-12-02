@@ -17,7 +17,6 @@ def fit_nu_network_step(training_manager_instance, domains_data, alpha_damping=N
     lr = lr if lr is not None else getattr(t_cfg, 'fit_nu_lr', 3e-3)
 
     device = next(model.parameters()).device
-    sim_domain = pinn.simulation_domain_engine_instance
     domains_dict = domains_data.get("domains", domains_data)
 
     targets_dict = {}
@@ -33,19 +32,22 @@ def fit_nu_network_step(training_manager_instance, domains_data, alpha_damping=N
             pts = data["interior_points"].to(device)
             if pts.shape[0] > 0:
                 pts_grad = pts.detach().clone().requires_grad_(True)
+                local_L0 = max(float(domain.L0), 1e-12)
+                local_B0 = max(float(domain.B0), 1e-12)
+                local_nu0 = max(float(domain.nu0), 1e-12)
 
                 Az_star = model.forward_network(net_key, pts_grad)
                 grad_Az = torch.autograd.grad(
                     outputs=Az_star, inputs=pts_grad,
                     grad_outputs=torch.ones_like(Az_star), create_graph=False
                 )[0]
-                Bx_star = grad_Az[:, 1:2] * sim_domain.L0
-                By_star = -grad_Az[:, 0:1] * sim_domain.L0
-                B_mag_phys = torch.sqrt(Bx_star**2 + By_star**2 + 1e-12) * sim_domain.B0
+                Bx_star = grad_Az[:, 1:2] * local_L0
+                By_star = -grad_Az[:, 0:1] * local_L0
+                B_mag_phys = torch.sqrt(Bx_star**2 + By_star**2 + 1e-12) * local_B0
 
                 with torch.no_grad():
                     nu_BH_phys = domain.evaluate_reluctivity(pts_grad, B_magnitude_tensor=B_mag_phys, is_nonlinear=True)
-                    nu_BH_star = nu_BH_phys / sim_domain.nu0
+                    nu_BH_star = nu_BH_phys / local_nu0
 
                     nu_old_star = model.forward_nu_network(net_key, pts)
 

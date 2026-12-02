@@ -33,6 +33,11 @@ class ElectroMagneticPINN:
             enable_lbfgs_after_warmup=False,
             enable_lbfgs_after_fpi_step=False,
             linear_warmup_epochs_ratio=0.3,
+            enable_interface_balancing=True,
+            interface_balance_ema_beta=0.9,
+            interface_balance_interval=25,
+            interface_balance_min_weight=0.05,
+            interface_balance_max_weight=50.0,
 
             enable_curriculum_weighting=False,
             curriculum_steepness=15.0,

@@ -154,6 +154,10 @@ class FPIConvergenceTracker:
             else:
                 pts = sampler.sample_domain_interior_points(domain, bb, n_pts).to(device).detach()
 
+            local_L0 = max(float(domain.L0), 1e-12)
+            local_B0 = max(float(domain.B0), 1e-12)
+            local_nu0 = max(float(domain.nu0), 1e-12)
+
             pts_grad = pts.detach().clone().requires_grad_(True)
             Az_star = model.forward_network(net_key, pts_grad)
             grad_Az = torch.autograd.grad(
@@ -162,15 +166,15 @@ class FPIConvergenceTracker:
                 grad_outputs=torch.ones_like(Az_star),
                 create_graph=False
             )[0]
-            Bx_star = grad_Az[:, 1:2] * sim_domain.L0
-            By_star = -grad_Az[:, 0:1] * sim_domain.L0
-            B_mag_phys = torch.sqrt(Bx_star**2 + By_star**2 + 1e-12) * sim_domain.B0
+            Bx_star = grad_Az[:, 1:2] * local_L0
+            By_star = -grad_Az[:, 0:1] * local_L0
+            B_mag_phys = torch.sqrt(Bx_star**2 + By_star**2 + 1e-12) * local_B0
 
             with torch.no_grad():
                 nu_ref_phys = domain.evaluate_reluctivity(
                     pts_grad, B_magnitude_tensor=B_mag_phys, is_nonlinear=True
                 )
-                nu_ref_star = torch.clamp(nu_ref_phys / sim_domain.nu0, min=1e-6)
+                nu_ref_star = torch.clamp(nu_ref_phys / local_nu0, min=1e-6)
                 mu_ref = 1.0 / nu_ref_star
 
                 nu_pred_star = torch.clamp(model.forward_nu_network(net_key, pts), min=1e-6)

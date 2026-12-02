@@ -1,4 +1,5 @@
 import torch
+from simulation_domain_engine.global_physical_properties_evaluation import VACUUM_RELUCTIVITY
 
 
 def _compute_polygon_edges(poly_tensor, outward=True):
@@ -17,12 +18,43 @@ def _compute_polygon_edges(poly_tensor, outward=True):
     return starts, edge_vecs, edge_lens, unit_tangents, unit_normals
 
 
+def _estimate_domain_characteristic_nu0(domain):
+    is_nonlinear = bool(getattr(domain.physics_config, 'is_nonlinear', False))
+    bh_data = getattr(domain.physics_config, 'bh_curve_data', None)
+    if is_nonlinear and isinstance(bh_data, (list, tuple)) and len(bh_data) == 2 and len(bh_data[0]) >= 2:
+        b_list = [float(b) for b in bh_data[0]]
+        h_list = [float(h) for h in bh_data[1]]
+        b_max_curve = max(b_list)
+        b_ref = min(max(0.55 * b_max_curve, 0.8), 1.5)
+        b_ref = min(max(b_ref, b_list[1]), b_max_curve)
+        b_tensor = torch.tensor([[b_ref]], dtype=torch.float32)
+        nu_ref = domain.evaluate_reluctivity(b_tensor, B_magnitude_tensor=b_tensor, is_nonlinear=True).item()
+        if nu_ref > 1e-12:
+            return float(nu_ref)
+
+    mu_r = float(getattr(domain.physics_config, 'relative_permeability', 1.0))
+    return float(VACUUM_RELUCTIVITY / max(mu_r, 1e-6))
+
+
 def build_domain(self):
     if self.geometry_config.outline is not None:
         if len(self.geometry_config.outline) < 3:
             raise ValueError(f"Error: Outline of domain '{self.domain_name}' must have at least 3 vertices.")
         
         self.outline_tensor = torch.tensor(self.geometry_config.outline, dtype=torch.float32)
+
+        x_min = float(torch.min(self.outline_tensor[:, 0]).item())
+        x_max = float(torch.max(self.outline_tensor[:, 0]).item())
+        y_min = float(torch.min(self.outline_tensor[:, 1]).item())
+        y_max = float(torch.max(self.outline_tensor[:, 1]).item())
+
+        cx = 0.5 * (x_min + x_max)
+        cy = 0.5 * (y_min + y_max)
+        half_span = max(0.5 * (x_max - x_min), 0.5 * (y_max - y_min), 1e-9)
+
+        self.coord_center = (cx, cy)
+        self._auto_L0 = half_span
+        self.coord_scale = self.L0
 
         self.hole_tensors = []
         holes_cfg = getattr(self.geometry_config, 'holes', None)
@@ -77,5 +109,6 @@ def build_domain(self):
         
     if self.physics_config.bh_curve_data is None:
         self._compute_constant_bh_curve()
-        
+
+    self._auto_nu0 = _estimate_domain_characteristic_nu0(self)
     return self

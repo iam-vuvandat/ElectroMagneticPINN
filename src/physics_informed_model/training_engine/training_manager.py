@@ -11,6 +11,7 @@ from training_engine.train_lbfgs import train_lbfgs
 from training_engine.relobralo_balancer import ReLoBRaLoBalancer
 from training_engine.curriculum_scheduler import CurriculumWeightScheduler
 from training_engine.fpi_convergence_tracker import FPIConvergenceTracker
+from training_engine.interface_weight_balancer import InterfaceWeightBalancer
 
 
 class TrainingManager:
@@ -48,6 +49,16 @@ class TrainingManager:
         boundary_obj = getattr(sim_domain, 'boundary', None)
         enforce_method = getattr(boundary_obj.physics_config, 'enforce_method', 'hard_factor') if boundary_obj else 'hard_factor'
         balancer_keys = ("loss_pde", "loss_a", "loss_bn", "loss_ht", "loss_bc") if enforce_method == 'soft_loss' else ("loss_pde", "loss_a", "loss_bn", "loss_ht")
+
+        self.enable_interface_balancing = bool(getattr(t_cfg, 'enable_interface_balancing', True))
+        self.interface_balancer = None
+        if self.enable_interface_balancing:
+            self.interface_balancer = InterfaceWeightBalancer(
+                ema_beta=float(getattr(t_cfg, 'interface_balance_ema_beta', 0.9)),
+                update_interval=int(getattr(t_cfg, 'interface_balance_interval', 25)),
+                min_weight=float(getattr(t_cfg, 'interface_balance_min_weight', 0.05)),
+                max_weight=float(getattr(t_cfg, 'interface_balance_max_weight', 50.0))
+            )
 
         self.enable_curriculum_weighting = bool(getattr(t_cfg, 'enable_curriculum_weighting', False))
         self.curriculum_scheduler = None

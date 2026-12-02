@@ -104,6 +104,13 @@ def load_checkpoint(pinn_instance, filepath=None):
                 checkpoint_data["optimizer_adam_state_dict"]
             )
         if (
+            checkpoint_data.get("interface_balancer_state_dict")
+            and getattr(tm, "interface_balancer", None)
+        ):
+            tm.interface_balancer.load_state_dict(
+                checkpoint_data["interface_balancer_state_dict"]
+            )
+        if (
             checkpoint_data.get("optimizer_lbfgs_state_dict")
             and tm.optimizer_lbfgs
         ):

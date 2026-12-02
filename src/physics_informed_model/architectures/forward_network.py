@@ -2,6 +2,23 @@ import torch
 import torch.nn as nn
 import numpy as np
 
+
+def _normalize_domain_coordinates(arch_instance, actual_key, target_domain, sim_domain, xy):
+    center_buf = getattr(arch_instance, f'coord_center_{actual_key}', None)
+    scale_buf = getattr(arch_instance, f'coord_scale_{actual_key}', None)
+    if center_buf is not None and scale_buf is not None:
+        if center_buf.device != xy.device:
+            center_buf = center_buf.to(xy.device)
+        if scale_buf.device != xy.device:
+            scale_buf = scale_buf.to(xy.device)
+        return (xy - center_buf) / torch.clamp(scale_buf, min=1e-12)
+
+    cx, cy = getattr(target_domain, 'coord_center', (0.0, 0.0))
+    local_l0 = float(getattr(target_domain, 'L0', sim_domain.L0))
+    center_t = torch.tensor([[cx, cy]], dtype=xy.dtype, device=xy.device)
+    return (xy - center_t) / max(local_l0, 1e-12)
+
+
 def forward_network(self, network_key, xy):
     actual_key = network_key
     if actual_key not in self.networks:
@@ -21,7 +38,6 @@ def forward_network(self, network_key, xy):
         raise ValueError(f"Lỗi: Không tìm thấy mạng con '{network_key}' trong XPINNArchitecture.")
         
     sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
-    xy_normalized = xy / sim_domain.L0
     
     target_domain = None
     for domain in sim_domain.domains_list:
@@ -32,6 +48,7 @@ def forward_network(self, network_key, xy):
     if target_domain is None:
         raise ValueError(f"Lỗi: Không tìm thấy domain tương ứng với network_key '{actual_key}'.")
 
+    xy_normalized = _normalize_domain_coordinates(self, actual_key, target_domain, sim_domain, xy)
     config = target_domain.network_config
     
     if config.fourier_features:
@@ -51,7 +68,8 @@ def forward_network(self, network_key, xy):
     if actual_key == 'background' or getattr(target_domain, 'domain_name', '') == 'background':
         boundary_obj = sim_domain.boundary
         enforce_method = getattr(boundary_obj.physics_config, 'enforce_method', 'hard_factor')
-        pot_val_star = float(getattr(boundary_obj.physics_config, 'potential_value', 0.0)) / max(sim_domain.A0, 1e-12)
+        local_A0 = float(getattr(target_domain, 'A0', sim_domain.A0))
+        pot_val_star = float(getattr(boundary_obj.physics_config, 'potential_value', 0.0)) / max(local_A0, 1e-12)
         if enforce_method == 'hard_factor':
             A_z_star = raw_output * self.boundary_factor(xy) + pot_val_star
         else:
@@ -63,10 +81,6 @@ def forward_network(self, network_key, xy):
 
 
 def forward_nu_network(self, network_key, xy):
-    """
-    Tra cứu độ từ kháng nu* = nu / nu0 từ Mạng phụ Net_nu.
-    Hỗ trợ đối chiếu tự động giữa tên domain và domain_id.
-    """
     actual_key = network_key
     if actual_key not in self.nu_networks:
         sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
@@ -85,7 +99,6 @@ def forward_nu_network(self, network_key, xy):
         return None
 
     sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
-    xy_normalized = xy / sim_domain.L0
     
     target_domain = None
     for domain in sim_domain.domains_list:
@@ -93,6 +106,7 @@ def forward_nu_network(self, network_key, xy):
             target_domain = domain
             break
 
+    xy_normalized = _normalize_domain_coordinates(self, actual_key, target_domain, sim_domain, xy)
     nu_config = getattr(target_domain, 'nu_network_config', None) if target_domain else None
 
     if nu_config and getattr(nu_config, 'fourier_features', False):
@@ -108,6 +122,5 @@ def forward_nu_network(self, network_key, xy):
         x_input = xy_normalized
 
     raw_nu = self.nu_networks[actual_key](x_input)
-    # Softplus + 1e-6 đảm bảo nu* luôn dương
     nu_star = torch.nn.functional.softplus(raw_nu) + 1e-6
     return nu_star

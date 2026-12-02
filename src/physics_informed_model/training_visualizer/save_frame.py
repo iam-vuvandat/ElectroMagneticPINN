@@ -53,20 +53,22 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
         net_key = resolve_domain_net_key(domain, model)
         mask_bool = (mat_id == float(d_id))
         if mask_bool.any():
+            local_A0 = float(domain.A0)
+            local_nu0 = float(domain.nu0)
             Az_sub_star = model.forward_network(net_key, eval_points)
             grad_sub_star = torch.autograd.grad(
                 outputs=Az_sub_star, inputs=eval_points,
                 grad_outputs=torch.ones_like(Az_sub_star), create_graph=True
             )[0]
-            Az_sub_phys = Az_sub_star * sim_domain.A0
-            Bx_sub_phys = grad_sub_star[:, 1:2] * sim_domain.A0
-            By_sub_phys = -grad_sub_star[:, 0:1] * sim_domain.A0
+            Az_sub_phys = Az_sub_star * local_A0
+            Bx_sub_phys = grad_sub_star[:, 1:2] * local_A0
+            By_sub_phys = -grad_sub_star[:, 0:1] * local_A0
 
             if getattr(domain.physics_config, 'is_nonlinear', False):
                 if hasattr(model, 'nu_networks') and net_key in model.nu_networks:
                     with torch.no_grad():
                         nu_star_pred = model.forward_nu_network(net_key, eval_points)
-                        nu_dom = nu_star_pred * sim_domain.nu0
+                        nu_dom = nu_star_pred * local_nu0
                 else:
                     B_mag_sub = torch.sqrt(Bx_sub_phys**2 + By_sub_phys**2 + 1e-12)
                     nu_dom = domain.evaluate_reluctivity(eval_points, B_magnitude_tensor=B_mag_sub, is_nonlinear=True).to(computation_device)
@@ -78,7 +80,7 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
             jz_dom = domain.evaluate_current_density(eval_points).to(computation_device)
 
             res_pde = pde_evaluator.compute_linear_pde_residual(
-                eval_points, Az_sub_star, nu_dom, jz_dom, hx_dom, hy_dom
+                eval_points, Az_sub_star, nu_dom, jz_dom, hx_dom, hy_dom, domain=domain
             )
 
             A_z_phys = torch.where(mask_bool, Az_sub_phys.detach(), A_z_phys)
@@ -151,7 +153,7 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     if bc_pts is not None and bc_pts.shape[0] > 0:
         bc_pts_dev = bc_pts.to(computation_device)
         bc_coords_np = bc_pts.cpu().detach().numpy()
-        pot_val_star = float(getattr(boundary_obj.physics_config, 'potential_value', 0.0)) / max(sim_domain.A0, 1e-12)
+        pot_val_phys = float(getattr(boundary_obj.physics_config, 'potential_value', 0.0))
         bc_phys_props = sim_domain.evaluate_global_physical_properties(bc_pts_dev)
         bc_mat_id = bc_phys_props["material_classification"].view(-1)
 
@@ -162,6 +164,7 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
             mask = (bc_mat_id == float(d_id))
             if mask.any():
                 sub_pts = bc_pts_dev[mask]
+                pot_val_star = pot_val_phys / max(float(domain.A0), 1e-12)
                 with torch.no_grad():
                     Az_bc_pred = model.forward_network(net_key, sub_pts)
                     sq_err = (Az_bc_pred - pot_val_star) ** 2

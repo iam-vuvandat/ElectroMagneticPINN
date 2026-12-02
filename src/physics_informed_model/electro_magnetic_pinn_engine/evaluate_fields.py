@@ -19,15 +19,16 @@ def evaluate_fields(pinn_instance, points_tensor, return_numpy=False):
         mask_bool = (mat_id == float(d_id))
         
         if mask_bool.any():
+            local_A0 = float(domain.A0)
             Az_star = pinn_arch.forward_network(net_key, points_tensor)
             grad_star = torch.autograd.grad(
                 outputs=Az_star, inputs=points_tensor,
                 grad_outputs=torch.ones_like(Az_star), create_graph=False
             )[0]
 
-            Az_phys = Az_star * pinn_instance.A0
-            Bx_phys = grad_star[:, 1:2] * pinn_instance.A0
-            By_phys = -grad_star[:, 0:1] * pinn_instance.A0
+            Az_phys = Az_star * local_A0
+            Bx_phys = grad_star[:, 1:2] * local_A0
+            By_phys = -grad_star[:, 0:1] * local_A0
 
             A_z_phys = torch.where(mask_bool, Az_phys, A_z_phys)
             B_x_phys = torch.where(mask_bool, Bx_phys, B_x_phys)

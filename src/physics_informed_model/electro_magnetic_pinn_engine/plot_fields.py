@@ -59,7 +59,8 @@ def plot_fields(pinn_instance, resolution=180, save_path=None, show=False, figsi
                     if hasattr(pinn_arch, 'nu_networks') and net_key in pinn_arch.nu_networks:
                         with torch.no_grad():
                             nu_star_pred = pinn_arch.forward_nu_network(net_key, eval_pts[mask])
-                            mu_r_vals = (1.0 / torch.clamp(nu_star_pred, min=1e-6)).view(-1)
+                            nu_phys_vals = torch.clamp(nu_star_pred * float(domain.nu0), min=1e-6)
+                            mu_r_vals = (VACUUM_RELUCTIVITY / nu_phys_vals).view(-1)
                             mu_r_tensor[mask] = mu_r_vals
                     else:
                         nu_phys = domain.evaluate_reluctivity(eval_pts[mask], B_magnitude_tensor=B_mag_pts[mask], is_nonlinear=True)

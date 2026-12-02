@@ -15,7 +15,6 @@ def pretrain_nu_networks(training_manager_instance, domains_data, epochs=None, l
 
     print(f"\n[*] Pre-training auxiliary Net_nu to initial constant reluctivity ({epochs} epochs, lr={lr})...")
     device = next(model.parameters()).device
-    sim_domain = pinn.simulation_domain_engine_instance
 
     nu_params = []
     for net in model.nu_networks.values():
@@ -33,11 +32,12 @@ def pretrain_nu_networks(training_manager_instance, domains_data, epochs=None, l
             net_key = resolve_domain_net_key(domain, model)
             if net_key in model.nu_networks:
                 pts = data["interior_points"].to(device)
+                local_nu0 = max(float(domain.nu0), 1e-12)
 
                 if pts.shape[0] > 0:
                     nu_pred_star = model.forward_nu_network(net_key, pts)
                     nu_target_phys = domain.evaluate_reluctivity(pts, is_nonlinear=False).to(device)
-                    nu_target_star = nu_target_phys / sim_domain.nu0
+                    nu_target_star = nu_target_phys / local_nu0
 
                     rel_err = (nu_pred_star - nu_target_star) / (nu_target_star + 1e-6)
                     loss_domain = torch.mean(rel_err ** 2)

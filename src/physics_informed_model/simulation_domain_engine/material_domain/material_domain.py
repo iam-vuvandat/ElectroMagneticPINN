@@ -13,6 +13,7 @@ from simulation_domain_engine.material_domain import compute_current_density as 
 from simulation_domain_engine.material_domain import evaluate_reluctivity as _evaluate_reluctivity_module
 from simulation_domain_engine.material_domain import evaluate_magnetization_vector as _evaluate_magnetization_vector_module
 from simulation_domain_engine.material_domain import evaluate_current_density as _evaluate_current_density_module
+from simulation_domain_engine.global_physical_properties_evaluation import VACUUM_RELUCTIVITY
 
 
 class MaterialDomain:
@@ -32,7 +33,12 @@ class MaterialDomain:
             coercive=[0.0, 0.0],
             current=0.0,
             bh_curve_data=None,
-            is_nonlinear=False
+            is_nonlinear=False,
+            scale_L0=None,
+            scale_B0=None,
+            scale_H0=None,
+            scale_A0=None,
+            scale_nu0=None
         )
         
         self.training_config = SimpleNamespace(
@@ -67,11 +73,52 @@ class MaterialDomain:
         self.current_density: Union[float, Any] = 0.0
         self.coercive_magnitude: float = 0.0
 
+        self.coord_center: Tuple[float, float] = (0.0, 0.0)
+        self.coord_scale: float = 0.1
+        self._auto_L0: float = 0.1
+        self._auto_nu0: float = VACUUM_RELUCTIVITY
+        self._auto_B0: float = 1.0
+        self._auto_H0: float = VACUUM_RELUCTIVITY
+        self._auto_A0: float = 0.1
+
         self.precomputed_edge_starts: Optional[torch.Tensor] = None
         self.precomputed_edge_vecs: Optional[torch.Tensor] = None
         self.precomputed_edge_lens: Optional[torch.Tensor] = None
         self.precomputed_unit_tangents: Optional[torch.Tensor] = None
         self.precomputed_unit_normals: Optional[torch.Tensor] = None
+
+    @property
+    def L0(self) -> float:
+        val = getattr(self.physics_config, 'scale_L0', None)
+        return float(val) if val is not None else float(self._auto_L0)
+
+    @property
+    def nu0(self) -> float:
+        val = getattr(self.physics_config, 'scale_nu0', None)
+        return float(val) if val is not None else float(self._auto_nu0)
+
+    @property
+    def B0(self) -> float:
+        val = getattr(self.physics_config, 'scale_B0', None)
+        if val is not None:
+            return float(val)
+        h_override = getattr(self.physics_config, 'scale_H0', None)
+        if h_override is not None:
+            return float(h_override) / max(self.nu0, 1e-12)
+        a_override = getattr(self.physics_config, 'scale_A0', None)
+        if a_override is not None:
+            return float(a_override) / max(self.L0, 1e-12)
+        return float(self._auto_B0)
+
+    @property
+    def H0(self) -> float:
+        val = getattr(self.physics_config, 'scale_H0', None)
+        return float(val) if val is not None else float(self.nu0 * self.B0)
+
+    @property
+    def A0(self) -> float:
+        val = getattr(self.physics_config, 'scale_A0', None)
+        return float(val) if val is not None else float(self.B0 * self.L0)
 
     def add_hole(self, hole: Union["MaterialDomain", list]) -> "MaterialDomain":
         if hasattr(hole, "geometry_config"):

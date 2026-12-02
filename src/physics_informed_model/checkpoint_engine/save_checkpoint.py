@@ -66,6 +66,11 @@ def save_checkpoint(pinn_instance, filepath=None):
             if tm and getattr(tm, "curriculum_scheduler", None)
             else None
         ),
+        "interface_balancer_state_dict": (
+            tm.interface_balancer.state_dict()
+            if tm and getattr(tm, "interface_balancer", None)
+            else None
+        ),
         "relobralo_state_dict": (
             tm.relobralo_balancer.state_dict()
             if tm and getattr(tm, "relobralo_balancer", None)
