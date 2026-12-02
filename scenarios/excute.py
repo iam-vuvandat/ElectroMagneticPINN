@@ -234,14 +234,14 @@ def main():
     iron_yoke.network_config.hidden_layers = 4
     iron_yoke.network_config.hidden_neurons = 128
     iron_yoke.network_config.activation_function = nn.Tanh()
-    iron_yoke.network_config.fourier_features = False
+    iron_yoke.network_config.fourier_features = True
     iron_yoke.network_config.fourier_sigma = 1.2
     iron_yoke.network_config.fourier_mapping_size = 256
 
     iron_yoke.nu_network_config.hidden_layers = 4
     iron_yoke.nu_network_config.hidden_neurons = 64
     iron_yoke.nu_network_config.activation_function = nn.Tanh()
-    iron_yoke.nu_network_config.fourier_features = False
+    iron_yoke.nu_network_config.fourier_features = True
     iron_yoke.nu_network_config.fourier_sigma = 0.9
     iron_yoke.nu_network_config.fourier_mapping_size = 256
     iron_yoke.build_domain()
@@ -258,7 +258,7 @@ def main():
     magnet_left.network_config.hidden_layers = 4
     magnet_left.network_config.hidden_neurons = 64
     magnet_left.network_config.activation_function = nn.Tanh()
-    magnet_left.network_config.fourier_features = False
+    magnet_left.network_config.fourier_features = True
     magnet_left.network_config.fourier_sigma = 1.2
     magnet_left.network_config.fourier_mapping_size = 256
     magnet_left.build_domain()
@@ -275,7 +275,7 @@ def main():
     magnet_right.network_config.hidden_layers = 4
     magnet_right.network_config.hidden_neurons = 64
     magnet_right.network_config.activation_function = nn.Tanh()
-    magnet_right.network_config.fourier_features = False
+    magnet_right.network_config.fourier_features = True
     magnet_right.network_config.fourier_sigma = 1.2
     magnet_right.network_config.fourier_mapping_size = 256
     magnet_right.build_domain()
@@ -290,7 +290,7 @@ def main():
         hidden_layers=4,
         hidden_neurons=256,
         activation_function=nn.Tanh(),
-        fourier_features=False,
+        fourier_features=True,
         fourier_sigma=1.5,
         fourier_mapping_size=256
     )
