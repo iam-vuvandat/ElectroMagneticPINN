@@ -130,7 +130,7 @@ def main():
     sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
     pinn_model.sampler_config.dynamic_resampling = True
-    pinn_model.sampler_config.resample_interval = 10
+    pinn_model.sampler_config.resample_interval = 50
     pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
 
     pinn_model.visualization_config.active = True
@@ -163,8 +163,8 @@ def main():
 
     pinn_model.training_config.enable_relobralo = True
     pinn_model.training_config.relobralo_alpha = 0.999
-    pinn_model.training_config.relobralo_rho = 0.999
-    pinn_model.training_config.relobralo_temperature = 1.0
+    pinn_model.training_config.relobralo_rho = 1.0
+    pinn_model.training_config.relobralo_temperature = 5.0
 
     pinn_model.training_config.enable_linear_warmup_stage = True
     pinn_model.training_config.enable_nonlinear_adaptation_stage = True
