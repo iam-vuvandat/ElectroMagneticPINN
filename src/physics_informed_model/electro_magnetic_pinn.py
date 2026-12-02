@@ -49,6 +49,7 @@ class ElectroMagneticPINN:
             relobralo_alpha=0.999,
             relobralo_temperature=0.1,
             relobralo_rho=0.999,
+            relobralo_anchor_step=200,
 
             adam_learning_rate=1e-3,
             adam_eta_min=1e-6,

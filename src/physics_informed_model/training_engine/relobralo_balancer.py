@@ -9,12 +9,14 @@ class ReLoBRaLoBalancer:
         alpha=0.999,
         temperature=0.1,
         rho=0.999,
+        anchor_step=200,
         eps=1e-12
     ):
         self.keys = tuple(keys)
         self.alpha = float(alpha)
         self.temperature = float(temperature)
         self.rho = float(rho)
+        self.anchor_step = max(int(anchor_step), 0)
         self.eps = float(eps)
         self.lambdas = {k: 1.0 for k in self.keys}
         self.loss_init = None
@@ -42,6 +44,7 @@ class ReLoBRaLoBalancer:
     def reset_anchors(self, reset_weights=False):
         self.loss_init = None
         self.loss_prev = None
+        self.step_count = 0
         if reset_weights:
             self.lambdas = {k: 1.0 for k in self.keys}
 
@@ -61,10 +64,18 @@ class ReLoBRaLoBalancer:
             if not math.isfinite(v):
                 return self.get_weights(current_keys)
 
-        if self.loss_init is None or self.loss_prev is None:
+        if self.step_count < self.anchor_step:
+            for k in current_keys:
+                self.lambdas[k] = 1.0
+            self.step_count += 1
+            return self.get_weights(current_keys)
+
+        if self.step_count == self.anchor_step or self.loss_init is None or self.loss_prev is None:
+            for k in current_keys:
+                self.lambdas[k] = 1.0
             self.loss_init = dict(current_vals)
             self.loss_prev = dict(current_vals)
-            self.step_count = 0
+            self.step_count += 1
             return self.get_weights(current_keys)
 
         for k, v in current_vals.items():
@@ -75,6 +86,7 @@ class ReLoBRaLoBalancer:
 
         if is_resampling_step:
             self.loss_prev = dict(current_vals)
+            self.step_count += 1
             return self.get_weights(current_keys)
 
         active_keys = [k for k in current_keys if current_vals[k] > self.eps]
@@ -119,6 +131,7 @@ class ReLoBRaLoBalancer:
             "alpha": self.alpha,
             "temperature": self.temperature,
             "rho": self.rho,
+            "anchor_step": int(self.anchor_step),
             "eps": self.eps,
             "lambdas": dict(self.lambdas),
             "loss_init": dict(self.loss_init) if self.loss_init is not None else None,
@@ -134,6 +147,7 @@ class ReLoBRaLoBalancer:
         self.alpha = float(state.get("alpha", self.alpha))
         self.temperature = float(state.get("temperature", self.temperature))
         self.rho = float(state.get("rho", self.rho))
+        self.anchor_step = max(int(state.get("anchor_step", self.anchor_step)), 0)
         self.eps = float(state.get("eps", self.eps))
         if "lambdas" in state and state["lambdas"] is not None:
             self.lambdas = {k: float(v) for k, v in state["lambdas"].items()}

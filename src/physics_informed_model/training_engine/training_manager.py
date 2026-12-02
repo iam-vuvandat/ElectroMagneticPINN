@@ -81,7 +81,8 @@ class TrainingManager:
                 keys=balancer_keys,
                 alpha=float(getattr(t_cfg, 'relobralo_alpha', 0.999)),
                 temperature=float(getattr(t_cfg, 'relobralo_temperature', 0.1)),
-                rho=float(getattr(t_cfg, 'relobralo_rho', 0.999))
+                rho=float(getattr(t_cfg, 'relobralo_rho', 0.999)),
+                anchor_step=int(getattr(t_cfg, 'relobralo_anchor_step', 200))
             )
 
         fpi_eval_pts = int(getattr(t_cfg, 'fpi_eval_points_per_domain', 2000))

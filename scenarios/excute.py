@@ -164,7 +164,8 @@ def main():
     pinn_model.training_config.enable_relobralo = True
     pinn_model.training_config.relobralo_alpha = 0.999
     pinn_model.training_config.relobralo_rho = 1.0
-    pinn_model.training_config.relobralo_temperature = 5.0
+    pinn_model.training_config.relobralo_temperature = 0.8
+    pinn_model.training_config.relobralo_anchor_step = 200
 
     pinn_model.training_config.enable_linear_warmup_stage = True
     pinn_model.training_config.enable_nonlinear_adaptation_stage = True
