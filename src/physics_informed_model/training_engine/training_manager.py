@@ -77,8 +77,19 @@ class TrainingManager:
         self.enable_relobralo = bool(getattr(t_cfg, 'enable_relobralo', False))
         self.relobralo_balancer = None
         if self.enable_relobralo:
+            relobralo_flag_map = {
+                "loss_pde": bool(getattr(t_cfg, 'relobralo_enable_pde', True)),
+                "loss_bc": bool(getattr(t_cfg, 'relobralo_enable_bc', True)),
+                "loss_a": bool(getattr(t_cfg, 'relobralo_enable_az', True)),
+                "loss_ht": bool(getattr(t_cfg, 'relobralo_enable_ht', True)),
+                "loss_bn": bool(getattr(t_cfg, 'relobralo_enable_bn', True)),
+            }
+            enabled_relobralo_keys = tuple(
+                k for k in balancer_keys if relobralo_flag_map.get(k, True)
+            )
             self.relobralo_balancer = ReLoBRaLoBalancer(
                 keys=balancer_keys,
+                enabled_keys=enabled_relobralo_keys,
                 alpha=float(getattr(t_cfg, 'relobralo_alpha', 0.999)),
                 temperature=float(getattr(t_cfg, 'relobralo_temperature', 0.1)),
                 rho=float(getattr(t_cfg, 'relobralo_rho', 0.999)),

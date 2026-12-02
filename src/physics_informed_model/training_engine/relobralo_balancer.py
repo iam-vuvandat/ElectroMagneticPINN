@@ -6,6 +6,7 @@ class ReLoBRaLoBalancer:
     def __init__(
         self,
         keys=("loss_pde", "loss_a", "loss_bn", "loss_ht"),
+        enabled_keys=None,
         alpha=0.999,
         temperature=0.1,
         rho=0.999,
@@ -13,6 +14,7 @@ class ReLoBRaLoBalancer:
         eps=1e-12
     ):
         self.keys = tuple(keys)
+        self.enabled_keys = set(enabled_keys) if enabled_keys is not None else set(self.keys)
         self.alpha = float(alpha)
         self.temperature = float(temperature)
         self.rho = float(rho)
@@ -85,11 +87,17 @@ class ReLoBRaLoBalancer:
                 self.loss_prev[k] = v
 
         if is_resampling_step:
+            for k in current_keys:
+                if k not in self.enabled_keys:
+                    self.lambdas[k] = 1.0
             self.loss_prev = dict(current_vals)
             self.step_count += 1
             return self.get_weights(current_keys)
 
-        active_keys = [k for k in current_keys if current_vals[k] > self.eps]
+        active_keys = [
+            k for k in current_keys
+            if k in self.enabled_keys and current_vals[k] > self.eps
+        ]
         if len(active_keys) <= 1:
             for k in current_keys:
                 self.lambdas[k] = 1.0
@@ -128,6 +136,7 @@ class ReLoBRaLoBalancer:
     def state_dict(self):
         return {
             "keys": list(self.keys),
+            "enabled_keys": list(self.enabled_keys),
             "alpha": self.alpha,
             "temperature": self.temperature,
             "rho": self.rho,
@@ -144,6 +153,10 @@ class ReLoBRaLoBalancer:
             return
         if "keys" in state:
             self.keys = tuple(state["keys"])
+        if "enabled_keys" in state and state["enabled_keys"] is not None:
+            self.enabled_keys = set(state["enabled_keys"])
+        else:
+            self.enabled_keys = set(self.keys)
         self.alpha = float(state.get("alpha", self.alpha))
         self.temperature = float(state.get("temperature", self.temperature))
         self.rho = float(state.get("rho", self.rho))
