@@ -22,7 +22,7 @@ except ImportError:
         subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "pyaedt"])
 
 re_simulation_fem = False
-re_train_pinn = False
+re_train_pinn = True
 
 current_directory = os.path.dirname(os.path.abspath(__file__))
 parent_directory = os.path.abspath(os.path.join(current_directory, ".."))
