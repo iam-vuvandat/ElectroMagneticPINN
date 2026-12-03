@@ -163,15 +163,15 @@ iron_bar.network_config.hidden_layers = 4
 iron_bar.network_config.hidden_neurons = 192
 iron_bar.network_config.activation_function = nn.Tanh()
 iron_bar.network_config.fourier_features = True
-iron_bar.network_config.fourier_sigma = 2.5
-iron_bar.network_config.fourier_mapping_size = 512
+iron_bar.network_config.fourier_sigma = 0.8
+iron_bar.network_config.fourier_mapping_size = 128
 
 iron_bar.nu_network_config.hidden_layers = 4
 iron_bar.nu_network_config.hidden_neurons = 96
 iron_bar.nu_network_config.activation_function = nn.Tanh()
 iron_bar.nu_network_config.fourier_features = True
-iron_bar.nu_network_config.fourier_sigma = 1.5
-iron_bar.nu_network_config.fourier_mapping_size = 512
+iron_bar.nu_network_config.fourier_sigma = 0.8
+iron_bar.nu_network_config.fourier_mapping_size = 128
 iron_bar.build_domain()
 print(f"[*] iron_bar section area: {iron_bar.section_area:.6e} m^2")
 
@@ -193,8 +193,8 @@ coil_left.network_config.hidden_layers = 4
 coil_left.network_config.hidden_neurons = 96
 coil_left.network_config.activation_function = nn.Tanh()
 coil_left.network_config.fourier_features = True
-coil_left.network_config.fourier_sigma = 2.2
-coil_left.network_config.fourier_mapping_size = 512
+coil_left.network_config.fourier_sigma = 0.8
+coil_left.network_config.fourier_mapping_size = 128
 coil_left.build_domain()
 print(f"[*] coil_left area: {coil_left.section_area:.6e} m^2 | Jz: {coil_left.current_density:.6e} A/m^2")
 
@@ -216,8 +216,8 @@ coil_right.network_config.hidden_layers = 4
 coil_right.network_config.hidden_neurons = 96
 coil_right.network_config.activation_function = nn.Tanh()
 coil_right.network_config.fourier_features = True
-coil_right.network_config.fourier_sigma = 2.2
-coil_right.network_config.fourier_mapping_size = 512
+coil_right.network_config.fourier_sigma = 0.8
+coil_right.network_config.fourier_mapping_size = 128
 coil_right.build_domain()
 print(f"[*] coil_right area: {coil_right.section_area:.6e} m^2 | Jz: {coil_right.current_density:.6e} A/m^2")
 
@@ -229,11 +229,11 @@ bg_training_cfg = SimpleNamespace(
 )
 bg_network_cfg = SimpleNamespace(
     hidden_layers=4,
-    hidden_neurons=384,
+    hidden_neurons=256,
     activation_function=nn.Tanh(),
     fourier_features=True,
-    fourier_sigma=3.5,
-    fourier_mapping_size=512
+    fourier_sigma=1.5,
+    fourier_mapping_size=128
 )
 sim_domain.build_background_domain(
     domain_name="background",
