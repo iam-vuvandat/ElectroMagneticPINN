@@ -66,7 +66,7 @@ sim_domain.boundary.training_config.number_of_boundary_points = 2000
 sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
 pinn_model.sampler_config.dynamic_resampling = True
-pinn_model.sampler_config.resample_interval = 50
+pinn_model.sampler_config.resample_interval = 20
 pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
 
 pinn_model.visualization_config.active = True
@@ -135,7 +135,7 @@ pinn_model.training_config.fpi_net_fit_tolerance = 3e-2
 pinn_model.training_config.number_of_adam_epochs = epochs_warmup_target
 pinn_model.training_config.linear_warmup_epochs_ratio = 1.0
 
-pinn_model.training_config.adam_learning_rate = 5e-4
+pinn_model.training_config.adam_learning_rate = 1e-3
 pinn_model.training_config.adam_eta_min = 1e-5
 pinn_model.training_config.fpi_lr_begin = 5e-5
 pinn_model.training_config.fpi_lr_finish = 2e-5
