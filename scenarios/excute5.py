@@ -158,10 +158,7 @@ iron_core = sim_domain.create_material_domain(
     material_name=core_material_name,
     outline=core_outer_outline
 )
-iron_core.add_hole(
-    hole_outline=core_window_hole_outline,
-    host_domain="background"
-)
+iron_core.add_hole(core_window_hole_outline)
 iron_core.physics_config.relative_permeability = 1000.0
 iron_core.physics_config.coercive = [0.0, 0.0]
 iron_core.physics_config.current = 0.0
