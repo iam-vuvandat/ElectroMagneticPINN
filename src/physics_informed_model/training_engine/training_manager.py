@@ -93,7 +93,9 @@ class TrainingManager:
                 alpha=float(getattr(t_cfg, 'relobralo_alpha', 0.999)),
                 temperature=float(getattr(t_cfg, 'relobralo_temperature', 0.1)),
                 rho=float(getattr(t_cfg, 'relobralo_rho', 0.999)),
-                anchor_step=int(getattr(t_cfg, 'relobralo_anchor_step', 200))
+                anchor_step=int(getattr(t_cfg, 'relobralo_anchor_step', 200)),
+                use_log_loss=bool(getattr(t_cfg, 'relobralo_use_log_loss', False)),
+                log_ema_beta=float(getattr(t_cfg, 'relobralo_log_ema_beta', 0.99))
             )
 
         fpi_eval_pts = int(getattr(t_cfg, 'fpi_eval_points_per_domain', 2000))

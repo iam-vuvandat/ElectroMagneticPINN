@@ -46,6 +46,8 @@ class ElectroMagneticPINN:
             curriculum_max_weights=None,
 
             enable_relobralo=False,
+            relobralo_use_log_loss=False,
+            relobralo_log_ema_beta=0.99,
             relobralo_alpha=0.999,
             relobralo_temperature=0.1,
             relobralo_rho=0.999,

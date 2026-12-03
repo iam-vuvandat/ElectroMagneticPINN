@@ -1,0 +1,197 @@
+================================================================================
+
+KẾ HOẠCH TRIỂN KHAI CHẾ ĐỘ LOG-SCALE RELoBRaLo (MỀM & BÁM XU HƯỚNG)
+
+================================================================================
+
+
+
+1. MỤC TIÊU & VẤN ĐỀ CẦN GIẢI QUYẾT
+
+--------------------------------------------------------------------------------
+
+- Vấn đề hiện tại:
+
+  + Khi dùng ReLoBRaLo chuẩn trên thang tuyến tính (L(t) / L_anchor), nhiễu nhân
+
+    tính của PDE loss kết hợp với bước nhảy Bernoulli ngẫu nhiên (1 - rho) làm
+
+    trọng số giật cục dạng bậc thang vuông góc.
+
+  + Trên đồ thị thang log, xu hướng suy giảm dài hạn của PDE loss và Ht loss rất
+
+    mượt và dễ đoán, nhưng phép chia tuyến tính làm mất thông tin độ dốc này.
+
+- Giải pháp:
+
+  + Bổ sung tùy chọn `relobralo_use_log_loss` để theo dõi loss trên thang log tự
+
+    nhiên ln(L), làm mượt bằng EMA trên thang log để triệt tiêu nhiễu điểm lấy
+
+    mẫu, và cập nhật trọng số mượt mà không bước nhảy ngẫu nhiên.
+
+
+
+2. CƠ SỞ TOÁN HỌC CỦA LOG-SCALE RELoBRaLo
+
+--------------------------------------------------------------------------------
+
+- Bước 1 - Chuyển sang thang log và làm mượt EMA (triệt tiêu nhiễu nhân tính):
+
+    z_i(t) = ln(max(L_i(t), eps))
+
+    z_ema_i(t) = beta * z_ema_i(t - 1) + (1 - beta) * z_i(t)
+
+    (với beta = relobralo_log_ema_beta, ví dụ 0.98 - 0.995)
+
+
+
+- Bước 2 - Chốt mốc xu hướng tại `relobralo_anchor_step`:
+
+    Trước anchor_step: giữ toàn bộ lambda_i = 1.0.
+
+    Tại anchor_step: chốt mốc z_init_i = z_ema_i(anchor_step) và z_prev_i = z_ema_i.
+
+
+
+- Bước 3 - Đo tốc độ suy giảm tương đối trên thang log (càng âm = giảm càng nhanh):
+
+    + Xu hướng ngắn hạn: delta_short_i = z_ema_i(t) - z_prev_i
+
+    + Xu hướng dài hạn : delta_long_i  = z_ema_i(t) - z_init_i
+
+    (Nếu loss_i giảm chậm hoặc đi ngang, delta_i gần 0 hoặc dương -> lớn hơn các
+
+     thành phần đang giảm sâu -> Softmax sẽ cấp trọng số cao hơn cho loss_i).
+
+
+
+- Bước 4 - Tính trọng số mục tiêu qua Softmax & cập nhật EMA trơn (không nhảy):
+
+    hat_short = N * Softmax(delta_short / T)
+
+    hat_long  = N * Softmax(delta_long  / T)
+
+    target_i  = w_long * hat_long_i + (1 - w_long) * hat_short_i
+
+    lambda_i(t) = alpha * lambda_i(t - 1) + (1 - alpha) * target_i
+
+    (Dùng tổ hợp tuyến tính xác định `w_long = 1 - rho` thay vì lấy mẫu Bernoulli
+
+     ngẫu nhiên giúp loại bỏ hoàn toàn các bước nhảy vuông góc).
+
+
+
+3. CÁC THAM SỐ CẤU HÌNH CẦN BỔ SUNG VÀO `training_config`
+
+--------------------------------------------------------------------------------
+
+Trong `src/physics_informed_model/electro_magnetic_pinn.py`:
+
+- `relobralo_use_log_loss`: bool = False
+
+    Cờ bật/tắt chế độ tính trên thang log (mặc định False để giữ tương thích cũ).
+
+- `relobralo_log_ema_beta`: float = 0.99
+
+    Hệ số làm mượt đường log(loss) trước khi đo tốc độ suy giảm (càng gần 1.0
+
+    thì đường trọng số càng lì và bám xu hướng dài hạn).
+
+
+
+4. DANH SÁCH FILE CẦN CHỈNH SỬA TRONG MÃ NGUỒN
+
+--------------------------------------------------------------------------------
+
+[File 1] src/physics_informed_model/electro_magnetic_pinn.py
+
+- Thêm `relobralo_use_log_loss=False` và `relobralo_log_ema_beta=0.99` vào
+
+  `self.training_config`.
+
+
+
+[File 2] src/physics_informed_model/training_engine/relobralo_balancer.py
+
+- Cập nhật `__init__`: nhận thêm `use_log_loss=False`, `log_ema_beta=0.99`.
+
+- Bổ sung bộ nhớ trạng thái `self.log_ema` để lưu giá trị log(loss) đã làm mượt.
+
+- Trong `reset_anchors`: reset `self.log_ema = None`.
+
+- Trong `update`:
+
+  + Nếu `use_log_loss == False`: chạy đúng công thức tuyến tính nguyên bản.
+
+  + Nếu `use_log_loss == True`:
+
+    * Cập nhật `log_ema` ngay cả trong giai đoạn trước `anchor_step` để đến
+
+      đúng `anchor_step` có ngay giá trị nền `z_init` đã được lọc sạch nhiễu.
+
+    * Ở bước `is_resampling_step`: cập nhật nhẹ `log_ema` (hoặc bỏ qua biến động)
+
+      và giữ nguyên `lambdas`.
+
+    * Tính `delta_short`, `delta_long`, áp dụng `_scaled_softmax`, pha trộn xác
+
+      định giữa `hat_long` và `hat_short` theo `rho`, rồi làm mượt qua `alpha`.
+
+- Cập nhật `state_dict` và `load_state_dict` để lưu/khôi phục `use_log_loss`,
+
+  `log_ema_beta`, và `log_ema` khi save/load checkpoint.
+
+
+
+[File 3] src/physics_informed_model/training_engine/training_manager.py
+
+- Khi khởi tạo `ReLoBRaLoBalancer`, truyền thêm 2 tham số từ `t_cfg`:
+
+    use_log_loss=bool(getattr(t_cfg, 'relobralo_use_log_loss', False)),
+
+    log_ema_beta=float(getattr(t_cfg, 'relobralo_log_ema_beta', 0.99))
+
+
+
+[File 4] Script chạy thực nghiệm (excute5_2.py)
+
+- Bật cấu hình log-scale mượt:
+
+    pinn_model.training_config.enable_relobralo = True
+
+    pinn_model.training_config.relobralo_use_log_loss = True
+
+    pinn_model.training_config.relobralo_log_ema_beta = 0.99
+
+    pinn_model.training_config.relobralo_alpha = 0.999
+
+    pinn_model.training_config.relobralo_rho = 0.95
+
+    pinn_model.training_config.relobralo_temperature = 0.2
+
+    pinn_model.training_config.relobralo_anchor_step = 2000
+
+    pinn_model.training_config.relobralo_enable_pde = True
+
+    pinn_model.training_config.relobralo_enable_ht = True
+
+    (Các thành phần còn lại đặt False nếu muốn khóa trọng số ở 1.0)
+
+
+
+5. KẾT QUẢ KỲ VỌNG SAU KHI ÁP DỤNG
+
+--------------------------------------------------------------------------------
+
+- Đường trọng số `Lambda(pde)` và `Lambda(ht)` biến thiên trơn tru, liên tục,
+
+  không còn các bậc thang vuông góc do nhiễu resample hay bước nhảy ngẫu nhiên.
+
+- Khi `Ht loss` đi ngang trên đồ thị log trong khi `PDE loss` tiếp tục giảm sâu,
+
+  `Lambda(ht)` sẽ tăng dần đều và `Lambda(pde)` giảm dần đều để ép từ thông
+
+  xuyên qua biên lõi thép một cách ổn định.
+
+================================================================================
