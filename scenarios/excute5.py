@@ -99,14 +99,15 @@ pinn_model.training_config.curriculum_max_weights = {
     "loss_pde": 1.0
 }
 
-pinn_model.training_config.enable_relobralo = False
+pinn_model.training_config.enable_relobralo = True
 pinn_model.training_config.relobralo_alpha = 0.999
 pinn_model.training_config.relobralo_rho = 0.999
-pinn_model.training_config.relobralo_temperature = 1.0
-pinn_model.training_config.relobralo_enable_pde = False
+pinn_model.training_config.relobralo_temperature = 0.1
+pinn_model.training_config.relobralo_anchor_step = 3000
+pinn_model.training_config.relobralo_enable_pde = True
 pinn_model.training_config.relobralo_enable_bc = False
 pinn_model.training_config.relobralo_enable_az = False
-pinn_model.training_config.relobralo_enable_ht = False
+pinn_model.training_config.relobralo_enable_ht = True
 pinn_model.training_config.relobralo_enable_bn = False
 
 pinn_model.training_config.enable_linear_warmup_stage = True
