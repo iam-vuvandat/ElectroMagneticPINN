@@ -77,7 +77,9 @@ pinn_model.visualization_config.az_vmax = None
 pinn_model.visualization_config.b_mag_vmin = None
 pinn_model.visualization_config.b_mag_vmax = None
 
-pinn_model.training_config.enable_curriculum_weighting = True
+pinn_model.training_config.enable_interface_balancing = False
+
+pinn_model.training_config.enable_curriculum_weighting = False
 pinn_model.training_config.curriculum_steepness = 15.0
 pinn_model.training_config.curriculum_order = ("loss_ht", "loss_a", "loss_bn", "loss_pde")
 pinn_model.training_config.curriculum_min_weights = {
