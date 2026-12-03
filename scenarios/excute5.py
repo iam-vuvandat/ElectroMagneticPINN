@@ -66,7 +66,7 @@ sim_domain.boundary.training_config.number_of_boundary_points = 2000
 sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
 pinn_model.sampler_config.dynamic_resampling = True
-pinn_model.sampler_config.resample_interval = 20
+pinn_model.sampler_config.resample_interval = 50
 pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
 
 pinn_model.visualization_config.active = True
@@ -135,7 +135,7 @@ pinn_model.training_config.fpi_net_fit_tolerance = 3e-2
 pinn_model.training_config.number_of_adam_epochs = epochs_warmup_target
 pinn_model.training_config.linear_warmup_epochs_ratio = 1.0
 
-pinn_model.training_config.adam_learning_rate = 1e-3
+pinn_model.training_config.adam_learning_rate = 5e-4
 pinn_model.training_config.adam_eta_min = 1e-5
 pinn_model.training_config.fpi_lr_begin = 5e-5
 pinn_model.training_config.fpi_lr_finish = 2e-5
@@ -169,18 +169,18 @@ iron_core.training_config.sampling_density_multiplier = 1.0
 iron_core.training_config.number_of_interior_points = 4000
 iron_core.training_config.number_of_surface_points = 6000
 
-iron_core.network_config.hidden_layers = 4
-iron_core.network_config.hidden_neurons = 256
+iron_core.network_config.hidden_layers = 5
+iron_core.network_config.hidden_neurons = 64
 iron_core.network_config.activation_function = nn.Tanh()
 iron_core.network_config.fourier_features = True
-iron_core.network_config.fourier_sigma = 0.8
+iron_core.network_config.fourier_sigma = 1.0
 iron_core.network_config.fourier_mapping_size = 128
 
-iron_core.nu_network_config.hidden_layers = 4
-iron_core.nu_network_config.hidden_neurons = 128
+iron_core.nu_network_config.hidden_layers = 5
+iron_core.nu_network_config.hidden_neurons = 64
 iron_core.nu_network_config.activation_function = nn.Tanh()
 iron_core.nu_network_config.fourier_features = True
-iron_core.nu_network_config.fourier_sigma = 0.8
+iron_core.nu_network_config.fourier_sigma = 1.0
 iron_core.nu_network_config.fourier_mapping_size = 128
 iron_core.build_domain()
 print(f"[*] iron_core section area: {iron_core.section_area:.6e} m^2")
@@ -199,11 +199,11 @@ coil_left.training_config.sampling_density_multiplier = 1.0
 coil_left.training_config.number_of_interior_points = 1500
 coil_left.training_config.number_of_surface_points = 2500
 
-coil_left.network_config.hidden_layers = 4
-coil_left.network_config.hidden_neurons = 96
+coil_left.network_config.hidden_layers = 5
+coil_left.network_config.hidden_neurons = 64
 coil_left.network_config.activation_function = nn.Tanh()
 coil_left.network_config.fourier_features = True
-coil_left.network_config.fourier_sigma = 0.8
+coil_left.network_config.fourier_sigma = 1.0
 coil_left.network_config.fourier_mapping_size = 128
 coil_left.build_domain()
 print(f"[*] coil_left area: {coil_left.section_area:.6e} m^2 | Jz: {coil_left.current_density:.6e} A/m^2")
@@ -222,11 +222,11 @@ coil_right.training_config.sampling_density_multiplier = 1.0
 coil_right.training_config.number_of_interior_points = 1500
 coil_right.training_config.number_of_surface_points = 2500
 
-coil_right.network_config.hidden_layers = 4
-coil_right.network_config.hidden_neurons = 96
+coil_right.network_config.hidden_layers = 5
+coil_right.network_config.hidden_neurons = 64
 coil_right.network_config.activation_function = nn.Tanh()
 coil_right.network_config.fourier_features = True
-coil_right.network_config.fourier_sigma = 0.8
+coil_right.network_config.fourier_sigma = 1.0
 coil_right.network_config.fourier_mapping_size = 128
 coil_right.build_domain()
 print(f"[*] coil_right area: {coil_right.section_area:.6e} m^2 | Jz: {coil_right.current_density:.6e} A/m^2")
@@ -238,11 +238,11 @@ bg_training_cfg = SimpleNamespace(
     number_of_surface_points=0
 )
 bg_network_cfg = SimpleNamespace(
-    hidden_layers=4,
+    hidden_layers=5,
     hidden_neurons=256,
     activation_function=nn.Tanh(),
     fourier_features=True,
-    fourier_sigma=1.5,
+    fourier_sigma=1.6,
     fourier_mapping_size=128
 )
 sim_domain.build_background_domain(
