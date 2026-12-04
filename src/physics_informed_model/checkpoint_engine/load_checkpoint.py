@@ -147,6 +147,14 @@ def load_checkpoint(pinn_instance, filepath=None):
                 bal.load_state_dict(checkpoint_data["relobralo_state_dict"])
 
         if (
+            checkpoint_data.get("moo_solver_state_dict")
+            and getattr(tm, "moo_solver", None)
+        ):
+            tm.moo_solver.load_state_dict(
+                checkpoint_data["moo_solver_state_dict"]
+            )
+
+        if (
             checkpoint_data.get("fpi_tracker_state_dict")
             and getattr(tm, "fpi_tracker", None)
         ):

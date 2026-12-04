@@ -91,16 +91,40 @@ def train_adam(
             domains_data = resample_fn()
             is_resampling_step = True
 
-        total_loss, losses_by_net = training_manager_instance.compute_loss(
-            domains_data,
-            update_relobralo=True,
-            is_resampling_step=is_resampling_step,
-            return_per_network=True
+        use_moo = (
+            getattr(training_manager_instance, 'is_moo_active_for_current_stage', None) is not None
+            and training_manager_instance.is_moo_active_for_current_stage()
         )
 
-        all_finite = torch.isfinite(total_loss) and all(
-            torch.isfinite(l_val) for l_val in losses_by_net.values()
-        )
+        if use_moo:
+            total_loss, losses_by_net, per_net_raw = training_manager_instance.compute_loss(
+                domains_data,
+                update_relobralo=False,
+                is_resampling_step=is_resampling_step,
+                return_per_network=True,
+                return_raw_components=True
+            )
+            all_finite = (
+                torch.isfinite(total_loss)
+                and all(torch.isfinite(l_val) for l_val in losses_by_net.values())
+                and all(
+                    torch.isfinite(c_val)
+                    for comp_dict in per_net_raw.values()
+                    for c_val in comp_dict.values()
+                )
+            )
+        else:
+            total_loss, losses_by_net = training_manager_instance.compute_loss(
+                domains_data,
+                update_relobralo=True,
+                is_resampling_step=is_resampling_step,
+                return_per_network=True,
+                return_raw_components=False
+            )
+            all_finite = torch.isfinite(total_loss) and all(
+                torch.isfinite(l_val) for l_val in losses_by_net.values()
+            )
+
         if not all_finite:
             non_finite_streak += 1
             if non_finite_streak >= max_non_finite_streak:
@@ -113,10 +137,36 @@ def train_adam(
             opt.zero_grad(set_to_none=True)
 
         net_keys = list(losses_by_net.keys())
-        for idx, k in enumerate(net_keys):
-            loss_k = losses_by_net[k]
-            if loss_k.requires_grad:
-                loss_k.backward(retain_graph=(idx < len(net_keys) - 1))
+
+        if use_moo:
+            moo_solver = training_manager_instance.moo_solver
+            eff_weights_per_net = {}
+            for idx, k in enumerate(net_keys):
+                eff_w = moo_solver.compute_and_assign_gradients(
+                    net_key=k,
+                    network=model.networks[k],
+                    loss_components_dict=per_net_raw[k],
+                    retain_graph=(idx < len(net_keys) - 1)
+                )
+                eff_weights_per_net[k] = eff_w
+
+            bd = training_manager_instance.last_loss_breakdown
+            if eff_weights_per_net:
+                all_comp_keys = list(next(iter(eff_weights_per_net.values())).keys())
+                mean_eff_weights = {
+                    ck: sum(eff_weights_per_net[nk].get(ck, 0.0) for nk in net_keys) / float(len(net_keys))
+                    for ck in all_comp_keys
+                }
+                bd["relobralo_lambdas"] = mean_eff_weights
+                per_net_bd = bd.get("per_network", {})
+                for nk, ew in eff_weights_per_net.items():
+                    if nk in per_net_bd:
+                        per_net_bd[nk]["lambdas"] = dict(ew)
+        else:
+            for idx, k in enumerate(net_keys):
+                loss_k = losses_by_net[k]
+                if loss_k.requires_grad:
+                    loss_k.backward(retain_graph=(idx < len(net_keys) - 1))
 
         for k in net_keys:
             if max_clip_norm > 0.0:
@@ -158,7 +208,24 @@ def train_adam(
                 for k in net_keys
             )
 
-            if getattr(training_manager_instance, 'relobralo_balancers', None):
+            if use_moo:
+                lmb = bd.get('relobralo_lambdas', {})
+                has_bc = 'loss_bc' in lmb and bc_val > 0.0
+                bc_str = f" | BC = {bc_val:.2e}" if has_bc else ""
+                moo_tag = f"MOO-{training_manager_instance.moo_solver.method.upper()}"
+                lmb_keys_label = f"{moo_tag}(pde/a/bn/ht/bc)" if has_bc else f"{moo_tag}(pde/a/bn/ht)"
+                lmb_bc_str = f"/{lmb.get('loss_bc', 0.0):.2f}" if has_bc else ""
+                print(
+                    f"Adam Epoch {epoch + 1:05d} | LR = {current_lr:.2e} | Total = {current_loss_value:.4e} | "
+                    f"PDE = {bd.get('pde_loss', 0.0):.3e} | "
+                    f"IF(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e}"
+                    f"{bc_str} | "
+                    f"{lmb_keys_label} = {lmb.get('loss_pde', 1.0):.2f}/{lmb.get('loss_a', 1.0):.2f}/{lmb.get('loss_bn', 1.0):.2f}/{lmb.get('loss_ht', 1.0):.2f}{lmb_bc_str} | "
+                    f"Time = {epoch_elapsed * 1000.0:.2f}ms
+"
+                    f"    SubNets: {per_net_str}"
+                )
+            elif getattr(training_manager_instance, 'relobralo_balancers', None):
                 lmb = bd.get('relobralo_lambdas', {})
                 has_bc = 'loss_bc' in lmb
                 bc_str = f" | BC = {bc_val:.2e}" if has_bc else ""
@@ -170,7 +237,8 @@ def train_adam(
                     f"IF(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e}"
                     f"{bc_str} | "
                     f"{lmb_keys_label} = {lmb.get('loss_pde', 1.0):.2f}/{lmb.get('loss_a', 1.0):.2f}/{lmb.get('loss_bn', 1.0):.2f}/{lmb.get('loss_ht', 1.0):.2f}{lmb_bc_str} | "
-                    f"Time = {epoch_elapsed * 1000.0:.2f}ms\n"
+                    f"Time = {epoch_elapsed * 1000.0:.2f}ms
+"
                     f"    SubNets: {per_net_str}"
                 )
             else:
@@ -179,7 +247,8 @@ def train_adam(
                     f"PDE = {bd.get('pde_loss', 0.0):.3e} | "
                     f"IF(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e} | "
                     f"BC = {bc_val:.2e} | "
-                    f"Time = {epoch_elapsed * 1000.0:.2f}ms\n"
+                    f"Time = {epoch_elapsed * 1000.0:.2f}ms
+"
                     f"    SubNets: {per_net_str}"
                 )
 

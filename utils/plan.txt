@@ -1,483 +1,385 @@
 ================================================================================
 
-KẾ HOẠCH KỸ THUẬT: TÁCH HÀM MẤT MÁT (LOSS) ĐỘC LẬP CHO TỪNG MẠNG CON (XPINN)
+KẾ HOẠCH TRIỂN KHAI TỐI ƯU HÓA ĐA MỤC TIÊU (MULTI-OBJECTIVE OPTIMIZATION - MOO)
 
-Dự án: ElectroMagneticPINN
+CHO HỆ THỐNG XPINN-FPI (ELECTROMAGNETICPINN)
 
 ================================================================================
 
 
 
-1. MỤC TIÊU VÀ NGUYÊN LÝ KIẾN TRÚC
+1. MỤC TIÊU & KIẾN TRÚC TỔNG THỂ
 
 --------------------------------------------------------------------------------
 
-Hiện tại, hệ thống đang gộp toàn bộ thặng dư phương trình vi phân (PDE), điều 
+- Vấn đề hiện tại: Trong `compute_loss.py`, 5 thành phần hàm mục tiêu của mỗi
 
-kiện ghép nối mặt phân cách (Interface) và điều kiện biên ngoài (Boundary) vào 
+  mạng con (`loss_pde`, `loss_a`, `loss_bn`, `loss_ht`, `loss_bc`) đang được cộng
 
-một biến vô hướng `total_loss` duy nhất và cập nhật tất cả các mạng con thông 
+  dồn thành một đại lượng vô hướng (scalarization) thông qua ReLoBRaLo /
 
-qua một bộ tối ưu `optimizer_adam` chung. Điều này khiến các miền có mật độ 
+  InterfaceWeightBalancer. Sự chênh lệch bậc độ lớn của chuẩn gradient
 
-dòng lớn (cuộn dây) chi phối chuẩn gradient và làm chậm quá trình hội tụ của 
+  (||grad(L_PDE)|| >> ||grad(L_Az)||) và xung đột hướng gradient khiến điều kiện
 
-miền lõi thép (vốn có từ trở chuẩn hóa rất nhỏ).
+  liên tục A_z bị áp đảo, gây gãy khúc trường trên biên vật liệu.
 
+- Giải pháp MOO: Giữ nguyên vector hàm mục tiêu đa thành phần cho từng mạng con
 
+  `net_key`:
 
-Theo đúng thiết kế nguyên bản của XPINN (Jagtap & Karniadakis, 2020), ta sẽ tách 
+      L_k(theta_k) = [L_pde, L_a, L_bn, L_ht, (L_bc)]^T
 
-hệ thống thành N hàm mất mát độc lập L_q tương ứng với N mạng con trong 
+  Tại mỗi bước huấn luyện Adam, tính vector gradient riêng cho từng thành phần
 
-`model.networks` (ví dụ: `domain_1`, `domain_2`, ..., `background`):
+  đối với bộ tham số theta_k của từng mạng con, sau đó dùng bộ giải MOO
 
+  (ưu tiên ConFIG - Conflict-Free Inverse Gradients, kèm tùy chọn PCGrad / MGDA)
 
+  để tổng hợp thành một vector hướng cập nhật chung d_k không xung đột
 
-  L_q = lambda_{pde,q} * L_{pde,q}
+  (Pareto-stationary) rồi gán trực tiếp vào `param.grad` trước khi gọi
 
-      + lambda_{az,q}  * L_{az,q}
+  `optimizers_adam[k].step()`.
 
-      + lambda_{bn,q}  * L_{bn,q}
+- Tính tương thích ngược:
 
-      + lambda_{ht,q}  * L_{ht,q}
+  + Khi `enable_moo = False` (mặc định), hệ thống chạy nguyên trạng luồng cũ
 
-      + [lambda_{bc,q} * L_{bc,q}]  (chỉ áp dụng nếu miền q chạm biên ngoài)
+    (ReLoBRaLo / Curriculum / InterfaceWeightBalancer).
 
+  + Khi `enable_moo = True`, giai đoạn Adam sử dụng MOO để cập nhật tham số;
 
+    giai đoạn L-BFGS (nếu bật) vẫn sử dụng hàm mục tiêu vô hướng tổng hợp
 
-Trong đó:
-
-- L_{pde,q}: Thặng dư phương trình Maxwell bên trong miền q.
-
-- L_{az,q}, L_{bn,q}, L_{ht,q}: Tổng các thặng dư ghép nối trên tất cả mặt 
-
-  phân cách mà miền q tiếp giáp (cả mặt phân cách với `background` lẫn mặt 
-
-  phân cách chung giữa hai miền vật liệu `domain_a` và `domain_b`).
-
-- L_{bc,q}: Thặng dư điều kiện biên Dirichlet ngoài cùng (nếu enforce_method 
-
-  là 'soft_loss' và miền q có điểm nằm trên biên ngoài).
+    do bản chất thuật toán quasi-Newton yêu cầu scalar objective.
 
 
-
-
-
-2. LỰA CHỌN CƠ CHẾ LAN TRUYỀN NGƯỢC (BACKWARD) VÀ CẬP NHẬT TRỌNG SỐ
 
 --------------------------------------------------------------------------------
 
-Có hai phương án cập nhật trong PyTorch, khuyến nghị sử dụng Phương án A:
-
-
-
-* Phương án A - Cập nhật đồng thời trên đồ thị dùng chung (Simultaneous / Jacobi):
-
-  - Thặng dư giao diện giữa hai mạng (q, q+) chỉ tính MỘT lần trong forward 
-
-    pass, sau đó tensor loss này được cộng vào cả `losses_by_net[q]` và 
-
-    `losses_by_net[q+]`.
-
-  - Khi lan truyền ngược trong vòng lặp Adam:
-
-      for idx, net_key in enumerate(net_keys):
-
-          is_last = (idx == len(net_keys) - 1)
-
-          losses_by_net[net_key].backward(retain_graph=not is_last)
-
-          clip_grad_norm_(model.networks[net_key].parameters(), max_norm)
-
-          optimizers_adam[net_key].step()
-
-  - Ưu điểm: Giữ nguyên tốc độ tính toán (không phải tính lại đạo hàm bậc 1, 
-
-    bậc 2 của mạng hàng xóm), đảm bảo tính đối xứng tác động lực qua mặt phân 
-
-    cách và hội tụ nhanh.
-
-  - Lưu ý kỹ thuật: Vì `optimizers_adam[net_key].step()` thay đổi tham số của 
-
-    mạng `net_key` ngay lập tức, cần gọi `zero_grad(set_to_none=True)` cho TẤT CẢ 
-
-    các mạng trước khi bắt đầu vòng lặp backward, và chỉ gọi `.step()` SAU KHI 
-
-    tất cả các lệnh `.backward()` đã hoàn tất để tránh lỗi "inplace modification 
-
-    of version counter" trong PyTorch Autograd.
-
-
-
-  Trình tự chuẩn xác trong 1 bước Adam:
-
-    1) Zero grad toàn bộ optimizer:
-
-       for opt in optimizers_adam.values(): opt.zero_grad(set_to_none=True)
-
-    2) Lan truyền ngược lần lượt từng mạng (tích lũy gradient vào từng mạng):
-
-       for idx, k in enumerate(net_keys):
-
-           losses_by_net[k].backward(retain_graph=(idx < len(net_keys) - 1))
-
-    3) Cắt gradient và cập nhật trọng số độc lập cho từng mạng:
-
-       for k in net_keys:
-
-           clip_grad_norm_(model.networks[k].parameters(), max_clip_norm)
-
-           optimizers_adam[k].step()
-
-           schedulers_adam[k].step()
-
-
-
-* Giai đoạn L-BFGS (Stage 2 - Refinement):
-
-  - Thuật toán L-BFGS sử dụng xấp xỉ ma trận Hessian toàn cục và tìm kiếm theo 
-
-    đường thẳng (Strong Wolfe line search) dựa trên một hàm mục tiêu vô hướng 
-
-    duy nhất. Do đó, ở giai đoạn L-BFGS vẫn giữ nguyên việc cộng tổng các 
-
-    `losses_by_net[k]` thành một `total_loss` duy nhất để tối ưu tinh chỉnh 
-
-    đồng bộ toàn miền.
-
-
-
-
-
-3. CHI TIẾT CÁC FILE CẦN CHỈNH SỬA TRONG MÃ NGUỒN
+2. CHI TIẾT CÁC FILE CẦN TẠO MỚI & CHỈNH SỬA DỰA TRÊN BUNDLE HIỆN TẠI
 
 --------------------------------------------------------------------------------
 
 
 
-[3.1] File: src/physics_informed_model/training_engine/training_manager.py
+[BƯỚC 1] TẠO MODULE MỚI:
+
+File: `src/physics_informed_model/training_engine/moo_gradient_solver.py`
+
+Nhiệm vụ: Đóng gói toán tử tổng hợp gradient đa mục tiêu độc lập cho từng mạng con.
+
+Chi tiết triển khai:
+
+- Lớp `MOOGradientSolver`:
+
+  + Tham số khởi tạo:
+
+    * `method`: str = "config" (hỗ trợ `"config"`, `"pcgrad"`, `"mgda"`).
+
+    * `eps`: float = 1e-12 (tránh chia cho 0 khi một thành phần loss bằng 0).
+
+    * `use_adaptive_magnitude`: bool = True (điều chỉnh độ lớn bước nhảy tổng hợp
+
+      tương đương trung bình chuẩn các gradient thành phần hoặc chuẩn hóa đơn vị).
+
+    * `track_effective_weights`: bool = True (lưu lại hệ số tổ hợp tuyến tính
+
+      tương đương `alpha_i` để ghi log và vẽ lên biểu đồ `Loss weight`).
+
+  + Phương thức chính `compute_and_assign_gradients(net_key, network, loss_components_dict, retain_graph=False)`:
+
+    1. Lọc các thành phần loss có `requires_grad=True` và giá trị > `eps`
+
+       (loại bỏ các thành phần bằng 0 như `loss_bc` khi dùng `hard_factor`,
+
+       hoặc các mạng không có điểm biên).
+
+    2. Với mỗi thành phần `comp_name, loss_tensor`:
+
+       Gọi `torch.autograd.grad(loss_tensor, params, retain_graph=True, allow_unused=True)`,
+
+       làm phẳng (flatten) thành vector 1D `g_i` trên thiết bị tính toán hiện tại.
+
+    3. Nếu chỉ có 1 thành phần hoạt động: gán trực tiếp `g_1` vào `param.grad`.
+
+    4. Nếu có K >= 2 thành phần hoạt động:
+
+       - Chế độ `"config"` (Conflict-Free Inverse Gradients):
+
+         * Chuẩn hóa đơn vị từng vector gradient: `g_hat_i = g_i / (||g_i||_2 + eps)`.
+
+         * Lập ma trận Gram kích thước (K x K): `M = G_hat @ G_hat.T`
+
+           (tính toán trên ma trận 5x5 nên chi phí gần như bằng 0).
+
+         * Giải hệ / giả nghịch đảo Moore-Penrose: `w = torch.linalg.pinv(M) @ ones(K)`
+
+           (kèm fallback chiếu dương nếu có thành phần bị triệt tiêu quá mức).
+
+         * Vector hướng cập nhật: `d = sum(w_i * g_hat_i)`.
+
+         * Chuẩn hóa lại độ lớn `d` theo chuẩn trung bình của các `||g_i||_2` để
+
+           tương thích với tốc độ học `lr` của Adam.
+
+       - Chế độ `"pcgrad"` (Projecting Conflicting Gradients):
+
+         * Xáo trộn ngẫu nhiên thứ tự K gradient.
+
+         * Với mỗi cặp `(i, j)`: nếu `dot(g_i_proj, g_j) < 0`, chiếu vuông góc:
+
+           `g_i_proj = g_i_proj - (dot(g_i_proj, g_j) / (||g_j||^2 + eps)) * g_j`.
+
+         * Tổng hợp `d = sum(g_i_proj)`.
+
+       - Chế độ `"mgda"` (Multiple Gradient Descent Algorithm - Frank-Wolfe):
+
+         * Giải bài toán tìm tổ hợp lồi `alpha` (alpha_i >= 0, sum(alpha_i) = 1)
+
+           cực tiểu hóa `||sum(alpha_i * g_hat_i)||_2^2` bằng lặp Frank-Wolfe
+
+           (15-20 bước trên ma trận Gram K x K).
+
+         * Vector hướng cập nhật: `d = sum(alpha_i * g_hat_i)`.
+
+    5. Giải phẳng vector `d` và gán ngược lại vào `p.grad` của từng tensor
+
+       trong `network.parameters()`.
+
+    6. Trả về dictionary trọng số hiệu dụng `effective_weights` (ví dụ
+
+       `{"loss_pde": ..., "loss_a": ..., "loss_bn": ..., "loss_ht": ...}`)
+
+       để phục vụ theo dõi và trực quan hóa.
+
+
 
 --------------------------------------------------------------------------------
 
-- Thay thế `self.optimizer_adam` đơn lẻ bằng từ điển theo từng mạng con:
-
-    self.optimizers_adam = {
-
-        net_key: optim.Adam(sub_net.parameters(), lr=self.base_learning_rate_adam)
-
-        for net_key, sub_net in model.networks.items()
-
-    }
-
-  (Có thể giữ thuộc tính `@property def optimizer_adam` trả về phần tử đầu tiên 
-
-  hoặc dict để tương thích ngược nếu cần).
 
 
+[BƯỚC 2] CẬP NHẬT CẤU HÌNH HUẤN LUYỆN:
 
-- Tách bộ cân bằng trọng số động (ReLoBRaLoBalancer) độc lập cho từng mạng con:
+File: `src/physics_informed_model/electro_magnetic_pinn.py`
 
-  Thay vì 1 `self.relobralo_balancer` chung, khởi tạo từ điển:
+Nhiệm vụ: Thêm các tham số điều khiển MOO vào `self.training_config`.
 
-    self.relobralo_balancers = {
+Chi tiết triển khai:
 
-        net_key: ReLoBRaLoBalancer(...)
+- Bổ sung vào `SimpleNamespace` của `self.training_config`:
 
-        for net_key in model.networks.keys()
+  + `enable_moo = False` (Bật/tắt chế độ tối ưu hóa đa mục tiêu).
 
-    }
+  + `moo_method = "config"` (Lựa chọn thuật toán: `"config"`, `"pcgrad"`, `"mgda"`).
 
-  Lý do: Mạng `background` không có `loss_pde` lớn như cuộn dây nhưng lại 
+  + `moo_eps = 1e-12` (Ngưỡng ổn định số).
 
-  gánh toàn bộ biên ngoài và nhiều mặt phân cách; mỗi mạng cần bộ trọng số 
+  + `moo_rescale_magnitude = True` (Giữ thang đo độ lớn gradient phù hợp với Adam LR).
 
-  lambda_{pde, a, bn, ht} thích nghi riêng với tốc độ giảm loss của chính nó.
+  + `moo_apply_to_warmup = True` (Áp dụng MOO ngay từ giai đoạn Stage 1A Warm-up).
 
+  + `moo_apply_to_fpi = True` (Áp dụng MOO trong vòng lặp Stage 1B FPI).
 
+- Lưu ý cấu hình khi bật `enable_moo = True`:
 
-- Tách `InterfaceWeightBalancer` (nếu bật `enable_interface_balancing`):
+  + Tự động vô hiệu hóa hoặc bỏ qua `enable_relobralo` và
 
-  Trong `InterfaceWeightBalancer.update(...)`, khi tính chuẩn gradient `g_pde` 
+    `enable_interface_balancing` trong bước cập nhật Adam để tránh nhân hai lần
 
-  và `g_comp` cho cặp biên `(key_a, key_b)`, chỉ tính gradient đối với tham số 
-
-  của hai mạng liên quan (`model.networks[key_a]` và `model.networks[key_b]`) 
-
-  thay vì toàn bộ `model.networks.parameters()`. Điều này loại bỏ hoàn toàn 
-
-  nhiễu gradient từ các mạng không liên quan.
+    hệ số điều chỉnh gradient.
 
 
-
-
-
-[3.2] File: src/physics_informed_model/training_engine/compute_loss.py
 
 --------------------------------------------------------------------------------
 
-- Khởi tạo cấu trúc tích lũy thặng dư riêng cho từng `net_key`:
-
-    per_net_raw = {
-
-        net_key: {
-
-            "loss_pde": zero_tensor,
-
-            "loss_a":   zero_tensor,
-
-            "loss_bn":  zero_tensor,
-
-            "loss_ht":  zero_tensor,
-
-            "loss_bc":  zero_tensor,
-
-        }
-
-        for net_key in model.networks.keys()
-
-    }
 
 
+[BƯỚC 3] CẬP NHẬT QUẢN LÝ HUẤN LUYỆN:
 
-- Phân bổ Loss PDE:
+File: `src/physics_informed_model/training_engine/training_manager.py`
 
-  Với mỗi miền `domain` (khóa `net_key`):
+Nhiệm vụ: Khởi tạo `MOOGradientSolver` và quản lý trạng thái MOO.
 
-    per_net_raw[net_key]["loss_pde"] = scaled_pde_loss
+Chi tiết triển khai:
 
+- Trong `TrainingManager.__init__`:
 
+  + Đọc `self.enable_moo = bool(getattr(t_cfg, 'enable_moo', False))`.
 
-- Phân bổ Loss Mặt phân cách (Interface):
+  + Nếu `self.enable_moo` là `True`:
 
-  1) Mặt phân cách giữa miền vật liệu `net_key` và `'background'`:
+    * Khởi tạo `self.moo_solver = MOOGradientSolver(...)`.
 
-     - Cộng `w_if * w_az * val_l` vào CẢ `per_net_raw[net_key]["loss_a"]` VÀ 
+    * Đặt `self.enable_relobralo = False` và `self.enable_interface_balancing = False`
 
-       `per_net_raw["background"]["loss_a"]`.
+      (để các thành phần loss giữ nguyên thang đo vật lý vô hướng gốc).
 
-     - Làm tương tự cho `loss_bn` và `loss_ht`.
+  + Cập nhật chữ ký hàm `self.compute_loss(...)` để hỗ trợ tham số mới
 
-  2) Mặt phân cách chung giữa hai miền vật liệu `key_a` và `key_b`:
-
-     - Cộng `w_if * w_az * val_l` vào CẢ `per_net_raw[key_a]["loss_a"]` VÀ 
-
-       `per_net_raw[key_b]["loss_a"]`.
-
-     - Làm tương tự cho `loss_bn` và `loss_ht`.
+    `return_raw_components=False`.
 
 
-
-- Phân bổ Loss Biên ngoài (Boundary - khi enforce_method == 'soft_loss'):
-
-  Khi duyệt từng `domain` có điểm nằm trên biên ngoài (`mask.any()`):
-
-    raw_bc_dom = torch.mean((Az_bc_pred - pot_val_star) ** 2)
-
-    per_net_raw[net_key]["loss_bc"] = per_net_raw[net_key]["loss_bc"] + w_bc * raw_bc_dom
-
-
-
-- Tính tổng Loss cục bộ cho từng mạng con:
-
-  Với mỗi `net_key`:
-
-    - Cập nhật/lấy trọng số `lambdas_k` từ `relobralo_balancers[net_key]` (hoặc 
-
-      `curriculum_scheduler`).
-
-    - Tính:
-
-        losses_by_net[net_key] = (
-
-            lambdas_k["loss_pde"] * per_net_raw[net_key]["loss_pde"]
-
-          + lambdas_k["loss_a"]   * per_net_raw[net_key]["loss_a"]
-
-          + lambdas_k["loss_bn"]  * per_net_raw[net_key]["loss_bn"]
-
-          + lambdas_k["loss_ht"]  * per_net_raw[net_key]["loss_ht"]
-
-          + lambdas_k.get("loss_bc", 1.0) * per_net_raw[net_key]["loss_bc"]
-
-        )
-
-    - Lưu chi tiết breakdown của từng mạng vào 
-
-      `training_manager_instance.last_loss_breakdown["per_network"][net_key]`.
-
-
-
-- Giá trị trả về của `compute_loss(...)`:
-
-  Trả về tuple `(total_loss, losses_by_net)` (hoặc có tham số `return_per_network=True`) 
-
-  để `train_adam` dùng `losses_by_net` cập nhật từng mạng, còn `train_lbfgs` 
-
-  dùng `total_loss = sum(losses_by_net.values())`.
-
-
-
-
-
-[3.3] File: src/physics_informed_model/training_engine/train_adam.py
 
 --------------------------------------------------------------------------------
 
-- Khởi tạo bộ lập lịch tốc độ học (LR Scheduler) riêng cho từng mạng con:
-
-    schedulers_adam = {
-
-        net_key: build_scheduler(opt, scheduler_mode, base_lr, eta_min, total_iters)
-
-        for net_key, opt in training_manager_instance.optimizers_adam.items()
-
-    }
 
 
+[BƯỚC 4] TÁCH VECTOR LOSS THÀNH PHẦN CHO TỪNG MẠNG CON:
 
-- Vòng lặp huấn luyện mỗi epoch:
+File: `src/physics_informed_model/training_engine/compute_loss.py`
 
-  1) Gọi `total_loss, losses_by_net = compute_loss(..., return_per_network=True)`.
+Nhiệm vụ: Trả về nguyên vẹn dictionary các tensor loss thành phần theo từng
 
-  2) Kiểm tra tính hữu hạn (`torch.isfinite`) trên tất cả `losses_by_net.values()`.
+`net_key` thay vì chỉ trả về tổng vô hướng.
 
-  3) Zero grad toàn bộ `optimizers_adam`.
+Chi tiết triển khai:
 
-  4) Lan truyền ngược lần lượt từng mạng con:
+- Trong `compute_loss(...)`:
 
-       net_keys = list(losses_by_net.keys())
+  + Hiện tại biến `per_net_raw` đã lưu sẵn cấu trúc:
 
-       for idx, k in enumerate(net_keys):
+    `per_net_raw[net_key] = {"loss_pde": ..., "loss_a": ..., "loss_bn": ..., "loss_ht": ..., "loss_bc": ...}`
 
-           loss_k = losses_by_net[k]
+    dưới dạng các PyTorch Tensor có đồ thị đạo hàm (`requires_grad=True`).
 
-           if loss_k.requires_grad:
+  + Khi `enable_moo = True` (hoặc `return_raw_components = True`):
 
-               loss_k.backward(retain_graph=(idx < len(net_keys) - 1))
+    * Không nhân trọng số động của ReLoBRaLo hay InterfaceWeightBalancer vào
 
-  5) Cắt chuẩn gradient (Gradient Clipping) độc lập cho từng mạng con:
+      `per_net_raw` (chỉ giữ lại các hệ số cấu hình tĩnh của domain như `w_pde`,
 
-       for k in net_keys:
+      `w_az`, `w_bn`, `w_ht`, `w_bc` nếu người dùng chủ động đặt).
 
-           if max_clip_norm > 0.0:
+    * Trả về thêm `per_net_raw` cho `train_adam.py`.
 
-               torch.nn.utils.clip_grad_norm_(
+    * Trong `last_loss_breakdown["relobralo_lambdas"]`, ghi nhận trọng số hiệu
 
-                   model.networks[k].parameters(), max_norm=max_clip_norm
+      dụng từ `moo_solver` (nếu có) để `TrainingVisualizer` vẫn vẽ được đồ thị
 
-               )
-
-           optimizers_adam[k].step()
-
-           if schedulers_adam[k] is not None:
-
-               schedulers_adam[k].step()
+      "Loss weight" mà không bị trống.
 
 
-
-- Cập nhật Log in ra màn hình:
-
-  Ngoài dòng tổng quát, in thêm giá trị Loss cục bộ của từng miền con, ví dụ:
-
-    SubNets: domain_1(iron)=1.23e-04 | domain_2(coil_L)=4.56e-05 | background=2.10e-05
-
-
-
-
-
-[3.4] File: src/physics_informed_model/electro_magnetic_pinn_engine/execute_training_process.py
 
 --------------------------------------------------------------------------------
 
-- Khi bắt đầu Stage 1A (Linear Warm-up) và mỗi vòng lặp của Stage 1B (FPI Outer 
-
-  Loop), gọi `reset_anchors(reset_weights=False)` trên TẤT CẢ các balancer trong 
-
-  từ điển `tm.relobralo_balancers.values()`.
-
-- (Tùy chọn nâng cao): Cho phép cấu hình `adam_learning_rate` riêng cho từng 
-
-  miền trong `domain.training_config.learning_rate` nếu muốn mạng lõi thép học 
-
-  với tốc độ khác mạng không khí hoặc cuộn dây.
 
 
+[BƯỚC 5] TÍCH HỢP VÀO VÒNG LẶP HUẤN LUYỆN ADAM:
+
+File: `src/physics_informed_model/training_engine/train_adam.py`
+
+Nhiệm vụ: Thay thế bước `loss_k.backward()` thông thường bằng bộ giải MOO khi
+
+`enable_moo = True`.
+
+Chi tiết triển khai:
+
+- Trong vòng lặp `for epoch in range(epochs):`:
+
+  + Nếu `getattr(training_manager_instance, 'enable_moo', False)` là `True`:
+
+    1. Gọi `compute_loss(..., return_per_network=True, return_raw_components=True)`
+
+       để nhận `total_loss`, `losses_by_net`, và `per_net_raw`.
+
+    2. Kiểm tra tính hữu hạn (`torch.isfinite`) trên toàn bộ các thành phần
+
+       trong `per_net_raw`.
+
+    3. Gọi `opt.zero_grad(set_to_none=True)` cho tất cả `optimizers_adam`.
+
+    4. Duyệt qua từng mạng con `k` trong `net_keys`:
+
+       - Truyền `per_net_raw[k]` (vector 4-5 tensor loss của mạng `k`) vào:
+
+         `eff_w = training_manager_instance.moo_solver.compute_and_assign_gradients(...)`
+
+         với `retain_graph=(idx < len(net_keys) - 1)` (bắt buộc giữ đồ thị tính
+
+         toán cho tới mạng con cuối cùng vì các mạng con chia sẻ chung tensor
+
+         `interface_loss` trên biên tiếp xúc).
+
+       - Cập nhật `last_loss_breakdown["relobralo_lambdas"]` bằng `eff_w` của
+
+         mạng đại diện (hoặc trung bình các mạng) để lưu lịch sử.
+
+    5. Thực hiện `clip_grad_norm_` (nếu `max_clip_norm > 0`) và `optimizers_adam[k].step()`,
+
+       `schedulers_adam[k].step()` như bình thường.
+
+  + Nếu `enable_moo` là `False`:
+
+    * Giữ nguyên 100% nhánh code `loss_k.backward(...)` hiện tại.
 
 
-
-[3.5] File: src/physics_informed_model/checkpoint_engine/save_checkpoint.py & load_checkpoint.py
 
 --------------------------------------------------------------------------------
 
-- Trong `save_checkpoint.py`:
-
-  Lưu từ điển trạng thái của các bộ tối ưu và bộ cân bằng theo từng mạng:
-
-    "optimizers_adam_state_dict": {
-
-        k: opt.state_dict() for k, opt in tm.optimizers_adam.items()
-
-    },
-
-    "relobralo_balancers_state_dict": {
-
-        k: bal.state_dict() for k, bal in tm.relobralo_balancers.items()
-
-    }
-
-- Trong `load_checkpoint.py`:
-
-  Khôi phục lại `state_dict` tương ứng cho từng `net_key` (giữ cơ chế dự phòng 
-
-  đọc checkpoint cũ để không làm hỏng các file `.pkl` đã lưu trước đó).
 
 
+[BƯỚC 6] CẬP NHẬT EXPORT MODULE & CHECKPOINT ENGINE:
+
+1. File: `src/physics_informed_model/training_engine/__init__.py`
+
+   - Thêm `from .moo_gradient_solver import MOOGradientSolver` và đưa vào `__all__`.
+
+2. File: `src/physics_informed_model/checkpoint_engine/save_checkpoint.py`
+
+   - Lưu thêm `"moo_solver_state_dict"` (nếu `tm.moo_solver` tồn tại).
+
+3. File: `src/physics_informed_model/checkpoint_engine/load_checkpoint.py`
+
+   - Khôi phục `"moo_solver_state_dict"` bằng `.get(...)` để đảm bảo tương thích
+
+     ngược hoàn toàn với các file `.pkl` cũ.
 
 
-
-[3.6] File: src/physics_informed_model/training_visualizer/training_visualizer.py & save_frame.py
 
 --------------------------------------------------------------------------------
 
-- Trong `TrainingVisualizer`:
-
-  Bổ sung `self.per_net_loss_history = {net_key: [] ...}` để ghi lại đường cong 
-
-  hội tụ của từng mạng con qua các epoch.
-
-- Trong `save_frame.py`:
-
-  Có thể vẽ thêm đường nét đứt biểu diễn tổng loss của từng mạng con trên biểu 
-
-  đồ "Loss optimization" (ô `[0, 2]`) để quan sát trực quan mạng nào đang hội 
-
-  tụ nhanh và mạng nào đang bị nghẽn.
-
-
-
-
-
-4. TÓM TẮT THỨ TỰ TRIỂN KHAI KHUYẾN NGHỊ
+3. LƯU Ý KỸ THUẬT QUAN TRỌNG KHI VẬN HÀNH MOO TRÊN XPINN
 
 --------------------------------------------------------------------------------
 
-Bước 1: Cập nhật `interface_weight_balancer.py` để tính gradient cục bộ theo cặp 
+1. Quản lý đồ thị Autograd (`retain_graph`):
 
-        mạng `(key_a, key_b)`.
+   - Mỗi mạng con `k` có K thành phần loss, và các mạng con kề nhau (ví dụ
 
-Bước 2: Cập nhật `training_manager.py` để khởi tạo `optimizers_adam` và 
+     `iron_core` và `background`) dùng chung các tensor `loss_a`, `loss_bn`, `loss_ht`
 
-        `relobralo_balancers` dạng từ điển theo `net_key`.
+     trên mặt ghép. Do đó, trong `moo_gradient_solver.py`, mọi lời gọi
 
-Bước 3: Cập nhật `compute_loss.py` để tích lũy và trả về `losses_by_net`.
+     `torch.autograd.grad` cho từng thành phần đều phải đặt `retain_graph=True`.
 
-Bước 4: Cập nhật `train_adam.py` và `execute_training_process.py` để thực hiện 
+     Đồ thị sẽ tự động được giải phóng ở cuối mỗi epoch khi kết thúc vòng lặp
 
-        backward độc lập, clip gradient riêng và step từng mạng.
+     `for epoch in range(epochs)` và các biến cục bộ ra khỏi phạm vi (scope).
 
-Bước 5: Cập nhật `save_checkpoint.py`, `load_checkpoint.py` và `training_visualizer` 
+2. Xử lý khi thành phần loss bằng 0 (ví dụ `loss_bc` khi dùng `hard_factor`):
 
-        để lưu trữ và hiển thị lịch sử loss của từng mạng con.
+   - Không đưa các tensor hằng số (`requires_grad=False`) hoặc tensor bằng 0
+
+     vào ma trận Gram của ConFIG/MGDA, vì vector gradient bằng 0 sẽ làm suy biến
+
+     hạng ma trận Gram. Bộ giải sẽ tự động lọc chỉ giữ lại các mục tiêu đang
+
+     hoạt động (`requires_grad=True` và `||g_i||_2 > eps`).
+
+3. Kết hợp MOO với L-BFGS (Stage 2):
+
+   - L-BFGS không hỗ trợ vector gradient đa mục tiêu. Nếu bật Stage 2 L-BFGS sau
+
+     khi huấn luyện xong bằng MOO-Adam, `train_lbfgs.py` sẽ tự động dùng tổng
+
+     vô hướng chuẩn hóa để tinh chỉnh nốt phần dư nhỏ cuối cùng.
 
 ================================================================================
+
+```
+
+
+
+Kế hoạch triển khai đã được tổng hợp đầy đủ theo đúng cấu trúc thư mục và tên hàm của dự án. Bạn hãy xem qua và cho tôi biết nếu bạn muốn tiến hành viết mã nguồn cho các file này ngay bây giờ nhé.

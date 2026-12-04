@@ -9,6 +9,7 @@ from .relobralo_balancer import ReLoBRaLoBalancer
 from .curriculum_scheduler import CurriculumWeightScheduler
 from .fpi_convergence_tracker import FPIConvergenceTracker
 from .interface_weight_balancer import InterfaceWeightBalancer
+from .moo_gradient_solver import MOOGradientSolver
 
 __all__ = [
     "TrainingManager",
@@ -21,5 +22,6 @@ __all__ = [
     "ReLoBRaLoBalancer",
     "CurriculumWeightScheduler",
     "FPIConvergenceTracker",
-    "InterfaceWeightBalancer"
+    "InterfaceWeightBalancer",
+    "MOOGradientSolver"
 ]

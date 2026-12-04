@@ -7,7 +7,8 @@ def compute_loss(
     domains_data,
     update_relobralo=True,
     is_resampling_step=False,
-    return_per_network=False
+    return_per_network=False,
+    return_raw_components=False
 ):
     model = training_manager_instance.model
     device = next(model.parameters()).device
@@ -36,7 +37,13 @@ def compute_loss(
     pinn = training_manager_instance.electro_magnetic_pinn
     sim_domain = pinn.simulation_domain_engine_instance
     bg_domain = sim_domain.background_domain
-    if_balancer = getattr(training_manager_instance, 'interface_balancer', None)
+
+    moo_active = (
+        getattr(training_manager_instance, 'is_moo_active_for_current_stage', None) is not None
+        and training_manager_instance.is_moo_active_for_current_stage()
+    )
+    use_raw_mode = bool(return_raw_components) or moo_active
+    if_balancer = None if use_raw_mode else getattr(training_manager_instance, 'interface_balancer', None)
 
     for key, data in domains_dict.items():
         domain = data["domain_object"]
@@ -190,8 +197,8 @@ def compute_loss(
                 raw_bc_dom = torch.mean((Az_bc_pred - pot_val_star) ** 2)
                 per_net_raw[net_key]["loss_bc"] = per_net_raw[net_key]["loss_bc"] + w_bc * raw_bc_dom
 
-    scheduler = getattr(training_manager_instance, 'curriculum_scheduler', None)
-    balancers = getattr(training_manager_instance, 'relobralo_balancers', {})
+    scheduler = None if use_raw_mode else getattr(training_manager_instance, 'curriculum_scheduler', None)
+    balancers = {} if use_raw_mode else getattr(training_manager_instance, 'relobralo_balancers', {})
     step = getattr(training_manager_instance, 'global_step', 0)
 
     losses_by_net = {}
@@ -211,7 +218,9 @@ def compute_loss(
         curr_lambdas = scheduler.get_weights(step=step, keys=raw_k.keys()) if scheduler is not None else None
         bal_k = balancers.get(net_key) if balancers else None
 
-        if curr_lambdas is not None:
+        if use_raw_mode:
+            lambdas_k = {k: 1.0 for k in raw_k.keys()}
+        elif curr_lambdas is not None:
             lambdas_k = curr_lambdas
         elif bal_k is not None:
             if update_relobralo:
@@ -260,6 +269,10 @@ def compute_loss(
         "total": total_loss.item()
     }
 
+    if return_raw_components and return_per_network:
+        return total_loss, losses_by_net, per_net_raw
+    if return_raw_components:
+        return total_loss, per_net_raw
     if return_per_network:
         return total_loss, losses_by_net
     return total_loss

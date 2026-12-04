@@ -90,6 +90,11 @@ def save_checkpoint(pinn_instance, filepath=None):
             if tm and getattr(tm, "relobralo_balancer", None)
             else None
         ),
+        "moo_solver_state_dict": (
+            tm.moo_solver.state_dict()
+            if tm and getattr(tm, "moo_solver", None)
+            else None
+        ),
         "fpi_tracker_state_dict": (
             tm.fpi_tracker.state_dict()
             if tm and getattr(tm, "fpi_tracker", None)

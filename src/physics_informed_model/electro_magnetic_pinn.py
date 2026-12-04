@@ -60,6 +60,15 @@ class ElectroMagneticPINN:
             relobralo_enable_ht=True,
             relobralo_enable_bn=True,
 
+            enable_moo=False,
+            moo_method="config",
+            moo_eps=1e-12,
+            moo_rescale_magnitude=True,
+            moo_apply_to_warmup=True,
+            moo_apply_to_fpi=True,
+            moo_mgda_max_iters=20,
+            moo_min_component_weight=1e-4,
+
             adam_learning_rate=1e-3,
             adam_eta_min=1e-6,
             fpi_lr_begin=3e-4,

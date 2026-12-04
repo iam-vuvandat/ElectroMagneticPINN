@@ -12,6 +12,7 @@ from training_engine.relobralo_balancer import ReLoBRaLoBalancer
 from training_engine.curriculum_scheduler import CurriculumWeightScheduler
 from training_engine.fpi_convergence_tracker import FPIConvergenceTracker
 from training_engine.interface_weight_balancer import InterfaceWeightBalancer
+from training_engine.moo_gradient_solver import MOOGradientSolver
 
 
 class TrainingManager:
@@ -63,7 +64,23 @@ class TrainingManager:
         enforce_method = getattr(boundary_obj.physics_config, 'enforce_method', 'hard_factor') if boundary_obj else 'hard_factor'
         balancer_keys = ("loss_pde", "loss_a", "loss_bn", "loss_ht", "loss_bc") if enforce_method == 'soft_loss' else ("loss_pde", "loss_a", "loss_bn", "loss_ht")
 
-        self.enable_interface_balancing = bool(getattr(t_cfg, 'enable_interface_balancing', True))
+        self.enable_moo = bool(getattr(t_cfg, 'enable_moo', False))
+        self.moo_apply_to_warmup = bool(getattr(t_cfg, 'moo_apply_to_warmup', True))
+        self.moo_apply_to_fpi = bool(getattr(t_cfg, 'moo_apply_to_fpi', True))
+        self.moo_solver = None
+
+        if self.enable_moo:
+            self.moo_solver = MOOGradientSolver(
+                method=str(getattr(t_cfg, 'moo_method', 'config')),
+                eps=float(getattr(t_cfg, 'moo_eps', 1e-12)),
+                rescale_magnitude=bool(getattr(t_cfg, 'moo_rescale_magnitude', True)),
+                track_effective_weights=True,
+                mgda_max_iters=int(getattr(t_cfg, 'moo_mgda_max_iters', 20)),
+                min_component_weight=float(getattr(t_cfg, 'moo_min_component_weight', 1e-4))
+            )
+            print(f"[*] Multi-Objective Optimization (MOO) ENABLED: method='{self.moo_solver.method}'")
+
+        self.enable_interface_balancing = False if self.enable_moo else bool(getattr(t_cfg, 'enable_interface_balancing', True))
         self.interface_balancer = None
         if self.enable_interface_balancing:
             self.interface_balancer = InterfaceWeightBalancer(
@@ -73,7 +90,7 @@ class TrainingManager:
                 max_weight=float(getattr(t_cfg, 'interface_balance_max_weight', 50.0))
             )
 
-        self.enable_curriculum_weighting = bool(getattr(t_cfg, 'enable_curriculum_weighting', False))
+        self.enable_curriculum_weighting = False if self.enable_moo else bool(getattr(t_cfg, 'enable_curriculum_weighting', False))
         self.curriculum_scheduler = None
         if self.enable_curriculum_weighting:
             total_adam = int(getattr(t_cfg, 'number_of_adam_epochs', 0))
@@ -87,7 +104,7 @@ class TrainingManager:
                 max_weights=getattr(t_cfg, 'curriculum_max_weights', None)
             )
 
-        self.enable_relobralo = bool(getattr(t_cfg, 'enable_relobralo', False))
+        self.enable_relobralo = False if self.enable_moo else bool(getattr(t_cfg, 'enable_relobralo', False))
         self.relobralo_balancers = {}
         if self.enable_relobralo:
             relobralo_flag_map = {
@@ -128,6 +145,13 @@ class TrainingManager:
         self.global_step = 0
         self.current_fpi_step = 0
 
+    def is_moo_active_for_current_stage(self):
+        if not getattr(self, 'enable_moo', False) or getattr(self, 'moo_solver', None) is None:
+            return False
+        if int(getattr(self, 'current_fpi_step', 0)) == 0:
+            return bool(getattr(self, 'moo_apply_to_warmup', True))
+        return bool(getattr(self, 'moo_apply_to_fpi', True))
+
     @property
     def optimizer_adam(self):
         if self.optimizers_adam:
@@ -166,13 +190,21 @@ class TrainingManager:
     def fit_nu_network_step(self, domains_data, alpha_damping=None, epochs=None, lr=None):
         return fit_nu_network_step(self, domains_data, alpha_damping=alpha_damping, epochs=epochs, lr=lr)
 
-    def compute_loss(self, domains_data, update_relobralo=True, is_resampling_step=False, return_per_network=False):
+    def compute_loss(
+        self,
+        domains_data,
+        update_relobralo=True,
+        is_resampling_step=False,
+        return_per_network=False,
+        return_raw_components=False
+    ):
         return compute_loss(
             self,
             domains_data,
             update_relobralo=update_relobralo,
             is_resampling_step=is_resampling_step,
-            return_per_network=return_per_network
+            return_per_network=return_per_network,
+            return_raw_components=return_raw_components
         )
 
     def train_adam(
