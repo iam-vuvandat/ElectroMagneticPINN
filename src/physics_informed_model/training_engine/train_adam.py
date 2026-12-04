@@ -3,6 +3,24 @@ import torch
 import torch.optim as optim
 
 
+def _build_adam_scheduler(optimizer, scheduler_mode, start_lr, end_lr, total_iters):
+    if scheduler_mode == 'linear':
+        end_factor = min(max(end_lr / max(start_lr, 1e-12), 0.0), 1.0)
+        return optim.lr_scheduler.LinearLR(
+            optimizer,
+            start_factor=1.0,
+            end_factor=end_factor,
+            total_iters=total_iters
+        )
+    if scheduler_mode == 'cosine':
+        return optim.lr_scheduler.CosineAnnealingLR(
+            optimizer,
+            T_max=total_iters,
+            eta_min=end_lr
+        )
+    return None
+
+
 def train_adam(
     training_manager_instance,
     epochs,
@@ -17,6 +35,7 @@ def train_adam(
     model.train()
     pinn = training_manager_instance.electro_magnetic_pinn
     t_cfg = getattr(pinn, 'training_config', None)
+    sim_domain = pinn.simulation_domain_engine_instance
 
     default_lr_begin = float(getattr(t_cfg, 'adam_learning_rate', training_manager_instance.base_learning_rate_adam))
     default_lr_finish = float(getattr(t_cfg, 'adam_eta_min', 1e-6))
@@ -34,27 +53,31 @@ def train_adam(
         getattr(training_manager_instance, 'target_loss_threshold', None)
     )
 
-    for param_group in training_manager_instance.optimizer_adam.param_groups:
-        param_group['initial_lr'] = base_lr
-        param_group['lr'] = base_lr
+    domain_name_map = {}
+    domain_lr_override = {}
+    if sim_domain is not None:
+        from training_engine.resolve_domain_net_key import resolve_domain_net_key
+        for dom in sim_domain.domains_list:
+            d_key = resolve_domain_net_key(dom, model)
+            domain_name_map[d_key] = getattr(dom, 'domain_name', d_key)
+            if lr_begin is None:
+                dom_lr = getattr(dom.training_config, 'adam_learning_rate', getattr(dom.training_config, 'learning_rate', None))
+                if dom_lr is not None:
+                    domain_lr_override[d_key] = float(dom_lr)
 
     total_iters = max(int(epochs), 1)
-    if scheduler_mode == 'linear':
-        end_factor = min(max(eta_min / max(base_lr, 1e-12), 0.0), 1.0)
-        scheduler_adam = optim.lr_scheduler.LinearLR(
-            training_manager_instance.optimizer_adam,
-            start_factor=1.0,
-            end_factor=end_factor,
-            total_iters=total_iters
+    optimizers_adam = training_manager_instance.optimizers_adam
+    schedulers_adam = {}
+
+    for net_key, opt in optimizers_adam.items():
+        net_start_lr = domain_lr_override.get(net_key, base_lr)
+        net_end_lr = min(eta_min, net_start_lr)
+        for param_group in opt.param_groups:
+            param_group['initial_lr'] = net_start_lr
+            param_group['lr'] = net_start_lr
+        schedulers_adam[net_key] = _build_adam_scheduler(
+            opt, scheduler_mode, net_start_lr, net_end_lr, total_iters
         )
-    elif scheduler_mode == 'cosine':
-        scheduler_adam = optim.lr_scheduler.CosineAnnealingLR(
-            training_manager_instance.optimizer_adam,
-            T_max=total_iters,
-            eta_min=eta_min
-        )
-    else:
-        scheduler_adam = None
 
     stop_reason = f"Completed all {epochs} epochs."
     non_finite_streak = 0
@@ -68,14 +91,17 @@ def train_adam(
             domains_data = resample_fn()
             is_resampling_step = True
 
-        training_manager_instance.optimizer_adam.zero_grad(set_to_none=True)
-        loss = training_manager_instance.compute_loss(
+        total_loss, losses_by_net = training_manager_instance.compute_loss(
             domains_data,
             update_relobralo=True,
-            is_resampling_step=is_resampling_step
+            is_resampling_step=is_resampling_step,
+            return_per_network=True
         )
 
-        if not torch.isfinite(loss):
+        all_finite = torch.isfinite(total_loss) and all(
+            torch.isfinite(l_val) for l_val in losses_by_net.values()
+        )
+        if not all_finite:
             non_finite_streak += 1
             if non_finite_streak >= max_non_finite_streak:
                 stop_reason = f"Early stop due to non-finite Loss (NaN/Inf) for {max_non_finite_streak} consecutive steps."
@@ -83,17 +109,29 @@ def train_adam(
             continue
         non_finite_streak = 0
 
-        loss.backward()
-        if max_clip_norm > 0.0:
-            torch.nn.utils.clip_grad_norm_(model.networks.parameters(), max_norm=max_clip_norm)
-        training_manager_instance.optimizer_adam.step()
-        if scheduler_adam is not None:
-            scheduler_adam.step()
+        for opt in optimizers_adam.values():
+            opt.zero_grad(set_to_none=True)
+
+        net_keys = list(losses_by_net.keys())
+        for idx, k in enumerate(net_keys):
+            loss_k = losses_by_net[k]
+            if loss_k.requires_grad:
+                loss_k.backward(retain_graph=(idx < len(net_keys) - 1))
+
+        for k in net_keys:
+            if max_clip_norm > 0.0:
+                torch.nn.utils.clip_grad_norm_(
+                    model.networks[k].parameters(),
+                    max_norm=max_clip_norm
+                )
+            optimizers_adam[k].step()
+            if schedulers_adam[k] is not None:
+                schedulers_adam[k].step()
 
         epoch_elapsed = time.perf_counter() - epoch_start_time
 
         training_manager_instance.completed_adam_epochs = epoch + 1
-        current_loss_value = loss.item()
+        current_loss_value = total_loss.item()
 
         if training_manager_instance.visualizer:
             training_manager_instance.visualizer.record_history(
@@ -110,8 +148,17 @@ def train_adam(
         if (epoch + 1) == 1 or (epoch + 1) % log_interval == 0 or reached_target:
             bd = training_manager_instance.last_loss_breakdown
             bc_val = bd.get('boundary_loss', 0.0)
-            current_lr = training_manager_instance.optimizer_adam.param_groups[0]['lr']
-            if getattr(training_manager_instance, 'relobralo_balancer', None) is not None:
+            first_opt = next(iter(optimizers_adam.values()))
+            current_lr = first_opt.param_groups[0]['lr']
+
+            per_net_str = " | ".join(
+                f"{k}({domain_name_map.get(k, k)})={losses_by_net[k].item():.2e}"
+                if domain_name_map.get(k, k) != k
+                else f"{k}={losses_by_net[k].item():.2e}"
+                for k in net_keys
+            )
+
+            if getattr(training_manager_instance, 'relobralo_balancers', None):
                 lmb = bd.get('relobralo_lambdas', {})
                 has_bc = 'loss_bc' in lmb
                 bc_str = f" | BC = {bc_val:.2e}" if has_bc else ""
@@ -123,7 +170,8 @@ def train_adam(
                     f"IF(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e}"
                     f"{bc_str} | "
                     f"{lmb_keys_label} = {lmb.get('loss_pde', 1.0):.2f}/{lmb.get('loss_a', 1.0):.2f}/{lmb.get('loss_bn', 1.0):.2f}/{lmb.get('loss_ht', 1.0):.2f}{lmb_bc_str} | "
-                    f"Time = {epoch_elapsed * 1000.0:.2f}ms"
+                    f"Time = {epoch_elapsed * 1000.0:.2f}ms\n"
+                    f"    SubNets: {per_net_str}"
                 )
             else:
                 print(
@@ -131,7 +179,8 @@ def train_adam(
                     f"PDE = {bd.get('pde_loss', 0.0):.3e} | "
                     f"IF(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e} | "
                     f"BC = {bc_val:.2e} | "
-                    f"Time = {epoch_elapsed * 1000.0:.2f}ms"
+                    f"Time = {epoch_elapsed * 1000.0:.2f}ms\n"
+                    f"    SubNets: {per_net_str}"
                 )
 
         if training_manager_instance.visualizer and (

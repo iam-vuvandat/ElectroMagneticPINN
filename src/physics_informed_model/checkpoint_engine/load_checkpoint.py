@@ -99,10 +99,19 @@ def load_checkpoint(pinn_instance, filepath=None):
 
     tm = pinn_instance.training_manager_instance
     if tm:
-        if checkpoint_data.get("optimizer_adam_state_dict") and tm.optimizer_adam:
-            tm.optimizer_adam.load_state_dict(
-                checkpoint_data["optimizer_adam_state_dict"]
-            )
+        opts_sd = checkpoint_data.get("optimizers_adam_state_dict")
+        if opts_sd and getattr(tm, "optimizers_adam", None):
+            for k, opt_sd in opts_sd.items():
+                if k in tm.optimizers_adam and opt_sd is not None:
+                    tm.optimizers_adam[k].load_state_dict(opt_sd)
+        elif checkpoint_data.get("optimizer_adam_state_dict") and tm.optimizer_adam:
+            try:
+                tm.optimizer_adam.load_state_dict(
+                    checkpoint_data["optimizer_adam_state_dict"]
+                )
+            except Exception:
+                pass
+
         if (
             checkpoint_data.get("interface_balancer_state_dict")
             and getattr(tm, "interface_balancer", None)
@@ -124,13 +133,19 @@ def load_checkpoint(pinn_instance, filepath=None):
             tm.curriculum_scheduler.load_state_dict(
                 checkpoint_data["curriculum_state_dict"]
             )
-        if (
+
+        bals_sd = checkpoint_data.get("relobralo_balancers_state_dict")
+        if bals_sd and getattr(tm, "relobralo_balancers", None):
+            for k, bal_sd in bals_sd.items():
+                if k in tm.relobralo_balancers and bal_sd is not None:
+                    tm.relobralo_balancers[k].load_state_dict(bal_sd)
+        elif (
             checkpoint_data.get("relobralo_state_dict")
-            and getattr(tm, "relobralo_balancer", None)
+            and getattr(tm, "relobralo_balancers", None)
         ):
-            tm.relobralo_balancer.load_state_dict(
-                checkpoint_data["relobralo_state_dict"]
-            )
+            for bal in tm.relobralo_balancers.values():
+                bal.load_state_dict(checkpoint_data["relobralo_state_dict"])
+
         if (
             checkpoint_data.get("fpi_tracker_state_dict")
             and getattr(tm, "fpi_tracker", None)
@@ -158,6 +173,7 @@ def load_checkpoint(pinn_instance, filepath=None):
         vis.w_bn_history = checkpoint_data.get("w_bn_history", [])
         vis.w_ht_history = checkpoint_data.get("w_ht_history", [])
         vis.w_bc_history = checkpoint_data.get("w_bc_history", [])
+        vis.per_net_loss_history = checkpoint_data.get("per_net_loss_history", {})
 
     print(
         f"[*] Successfully loaded single-file pickle checkpoint from: {path}"

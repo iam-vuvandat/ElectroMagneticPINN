@@ -270,12 +270,24 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     ax_loss.plot(steps, visualizer_instance.ht_loss_history, label=r"$H_t$ loss", linewidth=1.2)
     if has_bc_plot:
         ax_loss.plot(steps, visualizer_instance.bc_loss_history, label="BC loss", linewidth=1.2)
+
+    domain_label_map = {
+        resolve_domain_net_key(dom, model): getattr(dom, 'domain_name', resolve_domain_net_key(dom, model))
+        for dom in sim_domain.domains_list
+    }
+    per_net_hist = getattr(visualizer_instance, 'per_net_loss_history', {})
+    for net_key, net_vals in per_net_hist.items():
+        if len(net_vals) == len(steps):
+            d_label = domain_label_map.get(net_key, net_key)
+            legend_lbl = f"{net_key} ({d_label})" if d_label != net_key else net_key
+            ax_loss.plot(steps, net_vals, linestyle="--", linewidth=1.0, alpha=0.85, label=legend_lbl)
+
     ax_loss.set_yscale('log')
     ax_loss.set_title("Loss optimization", fontsize=11, fontweight='bold')
     ax_loss.set_xlabel("Step")
     ax_loss.set_ylabel("Loss")
     ax_loss.grid(True, which="both", ls="--", alpha=0.25)
-    ax_loss.legend(loc="upper right", fontsize=8.5)
+    ax_loss.legend(loc="upper right", fontsize=7.5, ncol=2 if len(per_net_hist) > 0 else 1)
 
     ax_w = axs[0, 3]
     if len(getattr(visualizer_instance, 'w_pde_history', [])) == len(steps):

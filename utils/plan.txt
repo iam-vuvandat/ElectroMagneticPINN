@@ -1,197 +1,483 @@
 ================================================================================
 
-KẾ HOẠCH TRIỂN KHAI CHẾ ĐỘ LOG-SCALE RELoBRaLo (MỀM & BÁM XU HƯỚNG)
+KẾ HOẠCH KỸ THUẬT: TÁCH HÀM MẤT MÁT (LOSS) ĐỘC LẬP CHO TỪNG MẠNG CON (XPINN)
+
+Dự án: ElectroMagneticPINN
 
 ================================================================================
 
 
 
-1. MỤC TIÊU & VẤN ĐỀ CẦN GIẢI QUYẾT
+1. MỤC TIÊU VÀ NGUYÊN LÝ KIẾN TRÚC
 
 --------------------------------------------------------------------------------
 
-- Vấn đề hiện tại:
+Hiện tại, hệ thống đang gộp toàn bộ thặng dư phương trình vi phân (PDE), điều 
 
-  + Khi dùng ReLoBRaLo chuẩn trên thang tuyến tính (L(t) / L_anchor), nhiễu nhân
+kiện ghép nối mặt phân cách (Interface) và điều kiện biên ngoài (Boundary) vào 
 
-    tính của PDE loss kết hợp với bước nhảy Bernoulli ngẫu nhiên (1 - rho) làm
+một biến vô hướng `total_loss` duy nhất và cập nhật tất cả các mạng con thông 
 
-    trọng số giật cục dạng bậc thang vuông góc.
+qua một bộ tối ưu `optimizer_adam` chung. Điều này khiến các miền có mật độ 
 
-  + Trên đồ thị thang log, xu hướng suy giảm dài hạn của PDE loss và Ht loss rất
+dòng lớn (cuộn dây) chi phối chuẩn gradient và làm chậm quá trình hội tụ của 
 
-    mượt và dễ đoán, nhưng phép chia tuyến tính làm mất thông tin độ dốc này.
-
-- Giải pháp:
-
-  + Bổ sung tùy chọn `relobralo_use_log_loss` để theo dõi loss trên thang log tự
-
-    nhiên ln(L), làm mượt bằng EMA trên thang log để triệt tiêu nhiễu điểm lấy
-
-    mẫu, và cập nhật trọng số mượt mà không bước nhảy ngẫu nhiên.
+miền lõi thép (vốn có từ trở chuẩn hóa rất nhỏ).
 
 
 
-2. CƠ SỞ TOÁN HỌC CỦA LOG-SCALE RELoBRaLo
+Theo đúng thiết kế nguyên bản của XPINN (Jagtap & Karniadakis, 2020), ta sẽ tách 
 
---------------------------------------------------------------------------------
+hệ thống thành N hàm mất mát độc lập L_q tương ứng với N mạng con trong 
 
-- Bước 1 - Chuyển sang thang log và làm mượt EMA (triệt tiêu nhiễu nhân tính):
-
-    z_i(t) = ln(max(L_i(t), eps))
-
-    z_ema_i(t) = beta * z_ema_i(t - 1) + (1 - beta) * z_i(t)
-
-    (với beta = relobralo_log_ema_beta, ví dụ 0.98 - 0.995)
+`model.networks` (ví dụ: `domain_1`, `domain_2`, ..., `background`):
 
 
 
-- Bước 2 - Chốt mốc xu hướng tại `relobralo_anchor_step`:
+  L_q = lambda_{pde,q} * L_{pde,q}
 
-    Trước anchor_step: giữ toàn bộ lambda_i = 1.0.
+      + lambda_{az,q}  * L_{az,q}
 
-    Tại anchor_step: chốt mốc z_init_i = z_ema_i(anchor_step) và z_prev_i = z_ema_i.
+      + lambda_{bn,q}  * L_{bn,q}
 
+      + lambda_{ht,q}  * L_{ht,q}
 
-
-- Bước 3 - Đo tốc độ suy giảm tương đối trên thang log (càng âm = giảm càng nhanh):
-
-    + Xu hướng ngắn hạn: delta_short_i = z_ema_i(t) - z_prev_i
-
-    + Xu hướng dài hạn : delta_long_i  = z_ema_i(t) - z_init_i
-
-    (Nếu loss_i giảm chậm hoặc đi ngang, delta_i gần 0 hoặc dương -> lớn hơn các
-
-     thành phần đang giảm sâu -> Softmax sẽ cấp trọng số cao hơn cho loss_i).
+      + [lambda_{bc,q} * L_{bc,q}]  (chỉ áp dụng nếu miền q chạm biên ngoài)
 
 
 
-- Bước 4 - Tính trọng số mục tiêu qua Softmax & cập nhật EMA trơn (không nhảy):
+Trong đó:
 
-    hat_short = N * Softmax(delta_short / T)
+- L_{pde,q}: Thặng dư phương trình Maxwell bên trong miền q.
 
-    hat_long  = N * Softmax(delta_long  / T)
+- L_{az,q}, L_{bn,q}, L_{ht,q}: Tổng các thặng dư ghép nối trên tất cả mặt 
 
-    target_i  = w_long * hat_long_i + (1 - w_long) * hat_short_i
+  phân cách mà miền q tiếp giáp (cả mặt phân cách với `background` lẫn mặt 
 
-    lambda_i(t) = alpha * lambda_i(t - 1) + (1 - alpha) * target_i
+  phân cách chung giữa hai miền vật liệu `domain_a` và `domain_b`).
 
-    (Dùng tổ hợp tuyến tính xác định `w_long = 1 - rho` thay vì lấy mẫu Bernoulli
+- L_{bc,q}: Thặng dư điều kiện biên Dirichlet ngoài cùng (nếu enforce_method 
 
-     ngẫu nhiên giúp loại bỏ hoàn toàn các bước nhảy vuông góc).
+  là 'soft_loss' và miền q có điểm nằm trên biên ngoài).
 
 
 
-3. CÁC THAM SỐ CẤU HÌNH CẦN BỔ SUNG VÀO `training_config`
+
+
+2. LỰA CHỌN CƠ CHẾ LAN TRUYỀN NGƯỢC (BACKWARD) VÀ CẬP NHẬT TRỌNG SỐ
 
 --------------------------------------------------------------------------------
 
-Trong `src/physics_informed_model/electro_magnetic_pinn.py`:
-
-- `relobralo_use_log_loss`: bool = False
-
-    Cờ bật/tắt chế độ tính trên thang log (mặc định False để giữ tương thích cũ).
-
-- `relobralo_log_ema_beta`: float = 0.99
-
-    Hệ số làm mượt đường log(loss) trước khi đo tốc độ suy giảm (càng gần 1.0
-
-    thì đường trọng số càng lì và bám xu hướng dài hạn).
+Có hai phương án cập nhật trong PyTorch, khuyến nghị sử dụng Phương án A:
 
 
 
-4. DANH SÁCH FILE CẦN CHỈNH SỬA TRONG MÃ NGUỒN
+* Phương án A - Cập nhật đồng thời trên đồ thị dùng chung (Simultaneous / Jacobi):
 
---------------------------------------------------------------------------------
+  - Thặng dư giao diện giữa hai mạng (q, q+) chỉ tính MỘT lần trong forward 
 
-[File 1] src/physics_informed_model/electro_magnetic_pinn.py
+    pass, sau đó tensor loss này được cộng vào cả `losses_by_net[q]` và 
 
-- Thêm `relobralo_use_log_loss=False` và `relobralo_log_ema_beta=0.99` vào
+    `losses_by_net[q+]`.
 
-  `self.training_config`.
+  - Khi lan truyền ngược trong vòng lặp Adam:
 
+      for idx, net_key in enumerate(net_keys):
 
+          is_last = (idx == len(net_keys) - 1)
 
-[File 2] src/physics_informed_model/training_engine/relobralo_balancer.py
+          losses_by_net[net_key].backward(retain_graph=not is_last)
 
-- Cập nhật `__init__`: nhận thêm `use_log_loss=False`, `log_ema_beta=0.99`.
+          clip_grad_norm_(model.networks[net_key].parameters(), max_norm)
 
-- Bổ sung bộ nhớ trạng thái `self.log_ema` để lưu giá trị log(loss) đã làm mượt.
+          optimizers_adam[net_key].step()
 
-- Trong `reset_anchors`: reset `self.log_ema = None`.
+  - Ưu điểm: Giữ nguyên tốc độ tính toán (không phải tính lại đạo hàm bậc 1, 
 
-- Trong `update`:
+    bậc 2 của mạng hàng xóm), đảm bảo tính đối xứng tác động lực qua mặt phân 
 
-  + Nếu `use_log_loss == False`: chạy đúng công thức tuyến tính nguyên bản.
+    cách và hội tụ nhanh.
 
-  + Nếu `use_log_loss == True`:
+  - Lưu ý kỹ thuật: Vì `optimizers_adam[net_key].step()` thay đổi tham số của 
 
-    * Cập nhật `log_ema` ngay cả trong giai đoạn trước `anchor_step` để đến
+    mạng `net_key` ngay lập tức, cần gọi `zero_grad(set_to_none=True)` cho TẤT CẢ 
 
-      đúng `anchor_step` có ngay giá trị nền `z_init` đã được lọc sạch nhiễu.
+    các mạng trước khi bắt đầu vòng lặp backward, và chỉ gọi `.step()` SAU KHI 
 
-    * Ở bước `is_resampling_step`: cập nhật nhẹ `log_ema` (hoặc bỏ qua biến động)
+    tất cả các lệnh `.backward()` đã hoàn tất để tránh lỗi "inplace modification 
 
-      và giữ nguyên `lambdas`.
-
-    * Tính `delta_short`, `delta_long`, áp dụng `_scaled_softmax`, pha trộn xác
-
-      định giữa `hat_long` và `hat_short` theo `rho`, rồi làm mượt qua `alpha`.
-
-- Cập nhật `state_dict` và `load_state_dict` để lưu/khôi phục `use_log_loss`,
-
-  `log_ema_beta`, và `log_ema` khi save/load checkpoint.
+    of version counter" trong PyTorch Autograd.
 
 
 
-[File 3] src/physics_informed_model/training_engine/training_manager.py
+  Trình tự chuẩn xác trong 1 bước Adam:
 
-- Khi khởi tạo `ReLoBRaLoBalancer`, truyền thêm 2 tham số từ `t_cfg`:
+    1) Zero grad toàn bộ optimizer:
 
-    use_log_loss=bool(getattr(t_cfg, 'relobralo_use_log_loss', False)),
+       for opt in optimizers_adam.values(): opt.zero_grad(set_to_none=True)
 
-    log_ema_beta=float(getattr(t_cfg, 'relobralo_log_ema_beta', 0.99))
+    2) Lan truyền ngược lần lượt từng mạng (tích lũy gradient vào từng mạng):
 
+       for idx, k in enumerate(net_keys):
 
+           losses_by_net[k].backward(retain_graph=(idx < len(net_keys) - 1))
 
-[File 4] Script chạy thực nghiệm (excute5_2.py)
+    3) Cắt gradient và cập nhật trọng số độc lập cho từng mạng:
 
-- Bật cấu hình log-scale mượt:
+       for k in net_keys:
 
-    pinn_model.training_config.enable_relobralo = True
+           clip_grad_norm_(model.networks[k].parameters(), max_clip_norm)
 
-    pinn_model.training_config.relobralo_use_log_loss = True
+           optimizers_adam[k].step()
 
-    pinn_model.training_config.relobralo_log_ema_beta = 0.99
-
-    pinn_model.training_config.relobralo_alpha = 0.999
-
-    pinn_model.training_config.relobralo_rho = 0.95
-
-    pinn_model.training_config.relobralo_temperature = 0.2
-
-    pinn_model.training_config.relobralo_anchor_step = 2000
-
-    pinn_model.training_config.relobralo_enable_pde = True
-
-    pinn_model.training_config.relobralo_enable_ht = True
-
-    (Các thành phần còn lại đặt False nếu muốn khóa trọng số ở 1.0)
+           schedulers_adam[k].step()
 
 
 
-5. KẾT QUẢ KỲ VỌNG SAU KHI ÁP DỤNG
+* Giai đoạn L-BFGS (Stage 2 - Refinement):
+
+  - Thuật toán L-BFGS sử dụng xấp xỉ ma trận Hessian toàn cục và tìm kiếm theo 
+
+    đường thẳng (Strong Wolfe line search) dựa trên một hàm mục tiêu vô hướng 
+
+    duy nhất. Do đó, ở giai đoạn L-BFGS vẫn giữ nguyên việc cộng tổng các 
+
+    `losses_by_net[k]` thành một `total_loss` duy nhất để tối ưu tinh chỉnh 
+
+    đồng bộ toàn miền.
+
+
+
+
+
+3. CHI TIẾT CÁC FILE CẦN CHỈNH SỬA TRONG MÃ NGUỒN
 
 --------------------------------------------------------------------------------
 
-- Đường trọng số `Lambda(pde)` và `Lambda(ht)` biến thiên trơn tru, liên tục,
 
-  không còn các bậc thang vuông góc do nhiễu resample hay bước nhảy ngẫu nhiên.
 
-- Khi `Ht loss` đi ngang trên đồ thị log trong khi `PDE loss` tiếp tục giảm sâu,
+[3.1] File: src/physics_informed_model/training_engine/training_manager.py
 
-  `Lambda(ht)` sẽ tăng dần đều và `Lambda(pde)` giảm dần đều để ép từ thông
+--------------------------------------------------------------------------------
 
-  xuyên qua biên lõi thép một cách ổn định.
+- Thay thế `self.optimizer_adam` đơn lẻ bằng từ điển theo từng mạng con:
+
+    self.optimizers_adam = {
+
+        net_key: optim.Adam(sub_net.parameters(), lr=self.base_learning_rate_adam)
+
+        for net_key, sub_net in model.networks.items()
+
+    }
+
+  (Có thể giữ thuộc tính `@property def optimizer_adam` trả về phần tử đầu tiên 
+
+  hoặc dict để tương thích ngược nếu cần).
+
+
+
+- Tách bộ cân bằng trọng số động (ReLoBRaLoBalancer) độc lập cho từng mạng con:
+
+  Thay vì 1 `self.relobralo_balancer` chung, khởi tạo từ điển:
+
+    self.relobralo_balancers = {
+
+        net_key: ReLoBRaLoBalancer(...)
+
+        for net_key in model.networks.keys()
+
+    }
+
+  Lý do: Mạng `background` không có `loss_pde` lớn như cuộn dây nhưng lại 
+
+  gánh toàn bộ biên ngoài và nhiều mặt phân cách; mỗi mạng cần bộ trọng số 
+
+  lambda_{pde, a, bn, ht} thích nghi riêng với tốc độ giảm loss của chính nó.
+
+
+
+- Tách `InterfaceWeightBalancer` (nếu bật `enable_interface_balancing`):
+
+  Trong `InterfaceWeightBalancer.update(...)`, khi tính chuẩn gradient `g_pde` 
+
+  và `g_comp` cho cặp biên `(key_a, key_b)`, chỉ tính gradient đối với tham số 
+
+  của hai mạng liên quan (`model.networks[key_a]` và `model.networks[key_b]`) 
+
+  thay vì toàn bộ `model.networks.parameters()`. Điều này loại bỏ hoàn toàn 
+
+  nhiễu gradient từ các mạng không liên quan.
+
+
+
+
+
+[3.2] File: src/physics_informed_model/training_engine/compute_loss.py
+
+--------------------------------------------------------------------------------
+
+- Khởi tạo cấu trúc tích lũy thặng dư riêng cho từng `net_key`:
+
+    per_net_raw = {
+
+        net_key: {
+
+            "loss_pde": zero_tensor,
+
+            "loss_a":   zero_tensor,
+
+            "loss_bn":  zero_tensor,
+
+            "loss_ht":  zero_tensor,
+
+            "loss_bc":  zero_tensor,
+
+        }
+
+        for net_key in model.networks.keys()
+
+    }
+
+
+
+- Phân bổ Loss PDE:
+
+  Với mỗi miền `domain` (khóa `net_key`):
+
+    per_net_raw[net_key]["loss_pde"] = scaled_pde_loss
+
+
+
+- Phân bổ Loss Mặt phân cách (Interface):
+
+  1) Mặt phân cách giữa miền vật liệu `net_key` và `'background'`:
+
+     - Cộng `w_if * w_az * val_l` vào CẢ `per_net_raw[net_key]["loss_a"]` VÀ 
+
+       `per_net_raw["background"]["loss_a"]`.
+
+     - Làm tương tự cho `loss_bn` và `loss_ht`.
+
+  2) Mặt phân cách chung giữa hai miền vật liệu `key_a` và `key_b`:
+
+     - Cộng `w_if * w_az * val_l` vào CẢ `per_net_raw[key_a]["loss_a"]` VÀ 
+
+       `per_net_raw[key_b]["loss_a"]`.
+
+     - Làm tương tự cho `loss_bn` và `loss_ht`.
+
+
+
+- Phân bổ Loss Biên ngoài (Boundary - khi enforce_method == 'soft_loss'):
+
+  Khi duyệt từng `domain` có điểm nằm trên biên ngoài (`mask.any()`):
+
+    raw_bc_dom = torch.mean((Az_bc_pred - pot_val_star) ** 2)
+
+    per_net_raw[net_key]["loss_bc"] = per_net_raw[net_key]["loss_bc"] + w_bc * raw_bc_dom
+
+
+
+- Tính tổng Loss cục bộ cho từng mạng con:
+
+  Với mỗi `net_key`:
+
+    - Cập nhật/lấy trọng số `lambdas_k` từ `relobralo_balancers[net_key]` (hoặc 
+
+      `curriculum_scheduler`).
+
+    - Tính:
+
+        losses_by_net[net_key] = (
+
+            lambdas_k["loss_pde"] * per_net_raw[net_key]["loss_pde"]
+
+          + lambdas_k["loss_a"]   * per_net_raw[net_key]["loss_a"]
+
+          + lambdas_k["loss_bn"]  * per_net_raw[net_key]["loss_bn"]
+
+          + lambdas_k["loss_ht"]  * per_net_raw[net_key]["loss_ht"]
+
+          + lambdas_k.get("loss_bc", 1.0) * per_net_raw[net_key]["loss_bc"]
+
+        )
+
+    - Lưu chi tiết breakdown của từng mạng vào 
+
+      `training_manager_instance.last_loss_breakdown["per_network"][net_key]`.
+
+
+
+- Giá trị trả về của `compute_loss(...)`:
+
+  Trả về tuple `(total_loss, losses_by_net)` (hoặc có tham số `return_per_network=True`) 
+
+  để `train_adam` dùng `losses_by_net` cập nhật từng mạng, còn `train_lbfgs` 
+
+  dùng `total_loss = sum(losses_by_net.values())`.
+
+
+
+
+
+[3.3] File: src/physics_informed_model/training_engine/train_adam.py
+
+--------------------------------------------------------------------------------
+
+- Khởi tạo bộ lập lịch tốc độ học (LR Scheduler) riêng cho từng mạng con:
+
+    schedulers_adam = {
+
+        net_key: build_scheduler(opt, scheduler_mode, base_lr, eta_min, total_iters)
+
+        for net_key, opt in training_manager_instance.optimizers_adam.items()
+
+    }
+
+
+
+- Vòng lặp huấn luyện mỗi epoch:
+
+  1) Gọi `total_loss, losses_by_net = compute_loss(..., return_per_network=True)`.
+
+  2) Kiểm tra tính hữu hạn (`torch.isfinite`) trên tất cả `losses_by_net.values()`.
+
+  3) Zero grad toàn bộ `optimizers_adam`.
+
+  4) Lan truyền ngược lần lượt từng mạng con:
+
+       net_keys = list(losses_by_net.keys())
+
+       for idx, k in enumerate(net_keys):
+
+           loss_k = losses_by_net[k]
+
+           if loss_k.requires_grad:
+
+               loss_k.backward(retain_graph=(idx < len(net_keys) - 1))
+
+  5) Cắt chuẩn gradient (Gradient Clipping) độc lập cho từng mạng con:
+
+       for k in net_keys:
+
+           if max_clip_norm > 0.0:
+
+               torch.nn.utils.clip_grad_norm_(
+
+                   model.networks[k].parameters(), max_norm=max_clip_norm
+
+               )
+
+           optimizers_adam[k].step()
+
+           if schedulers_adam[k] is not None:
+
+               schedulers_adam[k].step()
+
+
+
+- Cập nhật Log in ra màn hình:
+
+  Ngoài dòng tổng quát, in thêm giá trị Loss cục bộ của từng miền con, ví dụ:
+
+    SubNets: domain_1(iron)=1.23e-04 | domain_2(coil_L)=4.56e-05 | background=2.10e-05
+
+
+
+
+
+[3.4] File: src/physics_informed_model/electro_magnetic_pinn_engine/execute_training_process.py
+
+--------------------------------------------------------------------------------
+
+- Khi bắt đầu Stage 1A (Linear Warm-up) và mỗi vòng lặp của Stage 1B (FPI Outer 
+
+  Loop), gọi `reset_anchors(reset_weights=False)` trên TẤT CẢ các balancer trong 
+
+  từ điển `tm.relobralo_balancers.values()`.
+
+- (Tùy chọn nâng cao): Cho phép cấu hình `adam_learning_rate` riêng cho từng 
+
+  miền trong `domain.training_config.learning_rate` nếu muốn mạng lõi thép học 
+
+  với tốc độ khác mạng không khí hoặc cuộn dây.
+
+
+
+
+
+[3.5] File: src/physics_informed_model/checkpoint_engine/save_checkpoint.py & load_checkpoint.py
+
+--------------------------------------------------------------------------------
+
+- Trong `save_checkpoint.py`:
+
+  Lưu từ điển trạng thái của các bộ tối ưu và bộ cân bằng theo từng mạng:
+
+    "optimizers_adam_state_dict": {
+
+        k: opt.state_dict() for k, opt in tm.optimizers_adam.items()
+
+    },
+
+    "relobralo_balancers_state_dict": {
+
+        k: bal.state_dict() for k, bal in tm.relobralo_balancers.items()
+
+    }
+
+- Trong `load_checkpoint.py`:
+
+  Khôi phục lại `state_dict` tương ứng cho từng `net_key` (giữ cơ chế dự phòng 
+
+  đọc checkpoint cũ để không làm hỏng các file `.pkl` đã lưu trước đó).
+
+
+
+
+
+[3.6] File: src/physics_informed_model/training_visualizer/training_visualizer.py & save_frame.py
+
+--------------------------------------------------------------------------------
+
+- Trong `TrainingVisualizer`:
+
+  Bổ sung `self.per_net_loss_history = {net_key: [] ...}` để ghi lại đường cong 
+
+  hội tụ của từng mạng con qua các epoch.
+
+- Trong `save_frame.py`:
+
+  Có thể vẽ thêm đường nét đứt biểu diễn tổng loss của từng mạng con trên biểu 
+
+  đồ "Loss optimization" (ô `[0, 2]`) để quan sát trực quan mạng nào đang hội 
+
+  tụ nhanh và mạng nào đang bị nghẽn.
+
+
+
+
+
+4. TÓM TẮT THỨ TỰ TRIỂN KHAI KHUYẾN NGHỊ
+
+--------------------------------------------------------------------------------
+
+Bước 1: Cập nhật `interface_weight_balancer.py` để tính gradient cục bộ theo cặp 
+
+        mạng `(key_a, key_b)`.
+
+Bước 2: Cập nhật `training_manager.py` để khởi tạo `optimizers_adam` và 
+
+        `relobralo_balancers` dạng từ điển theo `net_key`.
+
+Bước 3: Cập nhật `compute_loss.py` để tích lũy và trả về `losses_by_net`.
+
+Bước 4: Cập nhật `train_adam.py` và `execute_training_process.py` để thực hiện 
+
+        backward độc lập, clip gradient riêng và step từng mạng.
+
+Bước 5: Cập nhật `save_checkpoint.py`, `load_checkpoint.py` và `training_visualizer` 
+
+        để lưu trữ và hiển thị lịch sử loss của từng mạng con.
 
 ================================================================================

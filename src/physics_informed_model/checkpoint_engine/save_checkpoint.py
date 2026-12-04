@@ -51,8 +51,21 @@ def save_checkpoint(pinn_instance, filepath=None):
     vis = pinn_instance.visualizer_instance
     boundary_obj = getattr(sim, "boundary", None) if sim else None
 
+    optimizers_adam_sd = None
+    if tm and getattr(tm, "optimizers_adam", None):
+        optimizers_adam_sd = {
+            k: opt.state_dict() for k, opt in tm.optimizers_adam.items()
+        }
+
+    relobralo_balancers_sd = None
+    if tm and getattr(tm, "relobralo_balancers", None):
+        relobralo_balancers_sd = {
+            k: bal.state_dict() for k, bal in tm.relobralo_balancers.items()
+        }
+
     checkpoint_data = {
         "model_state_dict": arch.state_dict() if arch else None,
+        "optimizers_adam_state_dict": optimizers_adam_sd,
         "optimizer_adam_state_dict": (
             tm.optimizer_adam.state_dict() if tm and tm.optimizer_adam else None
         ),
@@ -71,6 +84,7 @@ def save_checkpoint(pinn_instance, filepath=None):
             if tm and getattr(tm, "interface_balancer", None)
             else None
         ),
+        "relobralo_balancers_state_dict": relobralo_balancers_sd,
         "relobralo_state_dict": (
             tm.relobralo_balancer.state_dict()
             if tm and getattr(tm, "relobralo_balancer", None)
@@ -105,6 +119,7 @@ def save_checkpoint(pinn_instance, filepath=None):
         "w_bn_history": getattr(vis, "w_bn_history", []) if vis else [],
         "w_ht_history": getattr(vis, "w_ht_history", []) if vis else [],
         "w_bc_history": getattr(vis, "w_bc_history", []) if vis else [],
+        "per_net_loss_history": getattr(vis, "per_net_loss_history", {}) if vis else {},
     }
 
     checkpoint_data = _move_tensors_to_cpu(checkpoint_data)

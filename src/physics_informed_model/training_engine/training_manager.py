@@ -31,8 +31,22 @@ class TrainingManager:
         self.lbfgs_history_size = getattr(t_cfg, 'lbfgs_history_size', 50)
 
         model = self.electro_magnetic_pinn.pinn_architecture_instance
+        sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
 
-        self.optimizer_adam = optim.Adam(model.networks.parameters(), lr=self.base_learning_rate_adam)
+        domain_lr_map = {}
+        for dom in sim_domain.domains_list:
+            d_key = resolve_domain_net_key(dom, model)
+            dom_lr = getattr(dom.training_config, 'adam_learning_rate', getattr(dom.training_config, 'learning_rate', None))
+            if dom_lr is not None:
+                domain_lr_map[d_key] = float(dom_lr)
+
+        self.optimizers_adam = {
+            net_key: optim.Adam(
+                sub_net.parameters(),
+                lr=domain_lr_map.get(net_key, self.base_learning_rate_adam)
+            )
+            for net_key, sub_net in model.networks.items()
+        }
 
         self.optimizer_lbfgs = optim.LBFGS(
             model.networks.parameters(),
@@ -45,7 +59,6 @@ class TrainingManager:
             line_search_fn="strong_wolfe"
         )
 
-        sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
         boundary_obj = getattr(sim_domain, 'boundary', None)
         enforce_method = getattr(boundary_obj.physics_config, 'enforce_method', 'hard_factor') if boundary_obj else 'hard_factor'
         balancer_keys = ("loss_pde", "loss_a", "loss_bn", "loss_ht", "loss_bc") if enforce_method == 'soft_loss' else ("loss_pde", "loss_a", "loss_bn", "loss_ht")
@@ -75,7 +88,7 @@ class TrainingManager:
             )
 
         self.enable_relobralo = bool(getattr(t_cfg, 'enable_relobralo', False))
-        self.relobralo_balancer = None
+        self.relobralo_balancers = {}
         if self.enable_relobralo:
             relobralo_flag_map = {
                 "loss_pde": bool(getattr(t_cfg, 'relobralo_enable_pde', True)),
@@ -87,18 +100,21 @@ class TrainingManager:
             enabled_relobralo_keys = tuple(
                 k for k in balancer_keys if relobralo_flag_map.get(k, True)
             )
-            self.relobralo_balancer = ReLoBRaLoBalancer(
-                keys=balancer_keys,
-                enabled_keys=enabled_relobralo_keys,
-                alpha=float(getattr(t_cfg, 'relobralo_alpha', 0.999)),
-                temperature=float(getattr(t_cfg, 'relobralo_temperature', 0.1)),
-                rho=float(getattr(t_cfg, 'relobralo_rho', 0.999)),
-                anchor_step=int(getattr(t_cfg, 'relobralo_anchor_step', 200)),
-                use_log_loss=bool(getattr(t_cfg, 'relobralo_use_log_loss', False)),
-                log_ema_beta=float(getattr(t_cfg, 'relobralo_log_ema_beta', 0.99)),
-                min_weight=getattr(t_cfg, 'relobralo_min_weight', None),
-                max_weight=getattr(t_cfg, 'relobralo_max_weight', None)
-            )
+            self.relobralo_balancers = {
+                net_key: ReLoBRaLoBalancer(
+                    keys=balancer_keys,
+                    enabled_keys=enabled_relobralo_keys,
+                    alpha=float(getattr(t_cfg, 'relobralo_alpha', 0.999)),
+                    temperature=float(getattr(t_cfg, 'relobralo_temperature', 0.1)),
+                    rho=float(getattr(t_cfg, 'relobralo_rho', 0.999)),
+                    anchor_step=int(getattr(t_cfg, 'relobralo_anchor_step', 200)),
+                    use_log_loss=bool(getattr(t_cfg, 'relobralo_use_log_loss', False)),
+                    log_ema_beta=float(getattr(t_cfg, 'relobralo_log_ema_beta', 0.99)),
+                    min_weight=getattr(t_cfg, 'relobralo_min_weight', None),
+                    max_weight=getattr(t_cfg, 'relobralo_max_weight', None)
+                )
+                for net_key in model.networks.keys()
+            }
 
         fpi_eval_pts = int(getattr(t_cfg, 'fpi_eval_points_per_domain', 2000))
         self.fpi_tracker = FPIConvergenceTracker(
@@ -111,6 +127,18 @@ class TrainingManager:
         self.completed_adam_epochs = 0
         self.global_step = 0
         self.current_fpi_step = 0
+
+    @property
+    def optimizer_adam(self):
+        if self.optimizers_adam:
+            return next(iter(self.optimizers_adam.values()))
+        return None
+
+    @property
+    def relobralo_balancer(self):
+        if self.relobralo_balancers:
+            return next(iter(self.relobralo_balancers.values()))
+        return None
 
     @property
     def model(self):
@@ -138,12 +166,13 @@ class TrainingManager:
     def fit_nu_network_step(self, domains_data, alpha_damping=None, epochs=None, lr=None):
         return fit_nu_network_step(self, domains_data, alpha_damping=alpha_damping, epochs=epochs, lr=lr)
 
-    def compute_loss(self, domains_data, update_relobralo=True, is_resampling_step=False):
+    def compute_loss(self, domains_data, update_relobralo=True, is_resampling_step=False, return_per_network=False):
         return compute_loss(
             self,
             domains_data,
             update_relobralo=update_relobralo,
-            is_resampling_step=is_resampling_step
+            is_resampling_step=is_resampling_step,
+            return_per_network=return_per_network
         )
 
     def train_adam(

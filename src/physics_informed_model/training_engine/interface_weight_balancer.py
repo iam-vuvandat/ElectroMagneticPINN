@@ -54,7 +54,7 @@ class InterfaceWeightBalancer:
             }
         return dict(self.pair_weights[pair_id])
 
-    def update(self, pde_loss_tensor, interface_entries, model_params):
+    def update(self, pde_loss_tensor, interface_entries, model_networks):
         if not interface_entries:
             return
 
@@ -63,19 +63,32 @@ class InterfaceWeightBalancer:
         if not should_update:
             return
 
-        params = [p for p in model_params if p.requires_grad]
-        if not params:
-            return
-
-        g_pde = self._compute_grad_norm(pde_loss_tensor, params)
-        if g_pde <= self.eps or not math.isfinite(g_pde):
-            return
+        is_network_dict = hasattr(model_networks, "keys") and hasattr(model_networks, "__getitem__")
+        fallback_params = [] if is_network_dict else [p for p in model_networks if p.requires_grad]
 
         for pair_id, entry in interface_entries.items():
+            if is_network_dict:
+                key_a = entry.get("key_a")
+                key_b = entry.get("key_b")
+                pair_params = []
+                if key_a in model_networks:
+                    pair_params.extend(p for p in model_networks[key_a].parameters() if p.requires_grad)
+                if key_b in model_networks and key_b != key_a:
+                    pair_params.extend(p for p in model_networks[key_b].parameters() if p.requires_grad)
+            else:
+                pair_params = fallback_params
+
+            if not pair_params:
+                continue
+
+            g_pde = self._compute_grad_norm(pde_loss_tensor, pair_params)
+            if g_pde <= self.eps or not math.isfinite(g_pde):
+                continue
+
             cur_w = self.get_pair_weights(pair_id, entry.get("domain_a"), entry.get("domain_b"))
             for comp_key, w_key in (("loss_az", "w_az"), ("loss_bn", "w_bn"), ("loss_ht", "w_ht")):
                 loss_comp = entry.get(comp_key)
-                g_comp = self._compute_grad_norm(loss_comp, params)
+                g_comp = self._compute_grad_norm(loss_comp, pair_params)
                 if g_comp > self.eps and math.isfinite(g_comp):
                     target_w = g_pde / g_comp
                     target_w = min(max(target_w, self.min_weight), self.max_weight)

@@ -35,6 +35,7 @@ class TrainingVisualizer:
         self.w_bn_history = []
         self.w_ht_history = []
         self.w_bc_history = []
+        self.per_net_loss_history = {}
 
         if not os.path.exists(self.output_directory):
             os.makedirs(self.output_directory)
@@ -75,6 +76,17 @@ class TrainingVisualizer:
         self.w_bn_history.append(float(lmb.get('loss_bn', 1.0)))
         self.w_ht_history.append(float(lmb.get('loss_ht', 1.0)))
         self.w_bc_history.append(float(lmb.get('loss_bc', 1.0)))
+
+        per_net_losses = loss_breakdown.get('per_net_losses', {})
+        for net_key, net_loss in per_net_losses.items():
+            if net_key not in self.per_net_loss_history:
+                self.per_net_loss_history[net_key] = [1e-16] * (len(self.epoch_history) - 1)
+            self.per_net_loss_history[net_key].append(max(float(net_loss), 1e-16))
+
+        for net_key, hist in self.per_net_loss_history.items():
+            if len(hist) < len(self.epoch_history):
+                last_val = hist[-1] if hist else 1e-16
+                hist.append(last_val)
 
     def save_frame(self, epoch, loss_value, domains_data, loss_breakdown=None, fpi_step=None):
         return save_frame(
