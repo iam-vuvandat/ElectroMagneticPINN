@@ -120,6 +120,7 @@ def save_checkpoint(pinn_instance, filepath=None):
         "w_ht_history": getattr(vis, "w_ht_history", []) if vis else [],
         "w_bc_history": getattr(vis, "w_bc_history", []) if vis else [],
         "per_net_loss_history": getattr(vis, "per_net_loss_history", {}) if vis else {},
+        "per_net_component_history": getattr(vis, "per_net_component_history", {}) if vis else {},
     }
 
     checkpoint_data = _move_tensors_to_cpu(checkpoint_data)

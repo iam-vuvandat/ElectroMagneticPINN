@@ -36,6 +36,7 @@ class TrainingVisualizer:
         self.w_ht_history = []
         self.w_bc_history = []
         self.per_net_loss_history = {}
+        self.per_net_component_history = {}
 
         if not os.path.exists(self.output_directory):
             os.makedirs(self.output_directory)
@@ -57,6 +58,7 @@ class TrainingVisualizer:
 
         self.loss_history.append(float(loss_value))
         self.epoch_history.append(int(epoch))
+        hist_len = len(self.epoch_history)
 
         pde_val = max(float(loss_breakdown.get('pde_loss', loss_value)), 1e-16)
         az_val = max(float(loss_breakdown.get('interface_Az', 1e-16)), 1e-16)
@@ -80,13 +82,35 @@ class TrainingVisualizer:
         per_net_losses = loss_breakdown.get('per_net_losses', {})
         for net_key, net_loss in per_net_losses.items():
             if net_key not in self.per_net_loss_history:
-                self.per_net_loss_history[net_key] = [1e-16] * (len(self.epoch_history) - 1)
+                self.per_net_loss_history[net_key] = [1e-16] * (hist_len - 1)
             self.per_net_loss_history[net_key].append(max(float(net_loss), 1e-16))
 
         for net_key, hist in self.per_net_loss_history.items():
-            if len(hist) < len(self.epoch_history):
+            if len(hist) < hist_len:
                 last_val = hist[-1] if hist else 1e-16
                 hist.append(last_val)
+
+        comp_keys = ("total", "loss_pde", "loss_a", "loss_bn", "loss_ht", "loss_bc")
+        per_network_bd = loss_breakdown.get('per_network', {})
+        for net_key, net_bd in per_network_bd.items():
+            if net_key not in self.per_net_component_history:
+                self.per_net_component_history[net_key] = {
+                    ck: [1e-16] * (hist_len - 1) for ck in comp_keys
+                }
+            comp_dict = self.per_net_component_history[net_key]
+            for ck in comp_keys:
+                if ck not in comp_dict:
+                    comp_dict[ck] = [1e-16] * (hist_len - 1)
+                val = max(float(net_bd.get(ck, 1e-16)), 1e-16)
+                comp_dict[ck].append(val)
+
+        for net_key, comp_dict in self.per_net_component_history.items():
+            for ck in comp_keys:
+                if ck not in comp_dict:
+                    comp_dict[ck] = [1e-16] * hist_len
+                elif len(comp_dict[ck]) < hist_len:
+                    last_val = comp_dict[ck][-1] if comp_dict[ck] else 1e-16
+                    comp_dict[ck].append(last_val)
 
     def save_frame(self, epoch, loss_value, domains_data, loss_breakdown=None, fpi_step=None):
         return save_frame(

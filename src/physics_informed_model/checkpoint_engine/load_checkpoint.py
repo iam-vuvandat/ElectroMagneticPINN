@@ -174,6 +174,7 @@ def load_checkpoint(pinn_instance, filepath=None):
         vis.w_ht_history = checkpoint_data.get("w_ht_history", [])
         vis.w_bc_history = checkpoint_data.get("w_bc_history", [])
         vis.per_net_loss_history = checkpoint_data.get("per_net_loss_history", {})
+        vis.per_net_component_history = checkpoint_data.get("per_net_component_history", {})
 
     print(
         f"[*] Successfully loaded single-file pickle checkpoint from: {path}"

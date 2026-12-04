@@ -1,4 +1,5 @@
 import os
+import math
 import torch
 import numpy as np
 import matplotlib.pyplot as plt
@@ -172,7 +173,23 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
         if err_bc_list:
             err_bc_all = np.concatenate(err_bc_list)
 
-    fig, axs = plt.subplots(3, 4, figsize=(24, 15))
+    subdomain_entries = []
+    seen_net_keys = set()
+    for dom in sim_domain.domains_list:
+        nk = resolve_domain_net_key(dom, model)
+        if nk not in seen_net_keys:
+            seen_net_keys.add(nk)
+            subdomain_entries.append((nk, getattr(dom, 'domain_name', nk)))
+    for nk in model.networks.keys():
+        if nk not in seen_net_keys:
+            seen_net_keys.add(nk)
+            subdomain_entries.append((nk, nk))
+
+    num_subdomains = len(subdomain_entries)
+    extra_rows = math.ceil(num_subdomains / 4) if num_subdomains > 0 else 0
+    total_rows = 3 + extra_rows
+
+    fig, axs = plt.subplots(total_rows, 4, figsize=(24, 5 * total_rows), squeeze=False)
     n_levels = getattr(vis_cfg, 'contour_levels', 60)
 
     def draw_domain_outlines(ax_target, color='#111111', linestyle='-', linewidth=1.0, alpha=0.85):
@@ -443,8 +460,45 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     axs[2, 3].set_title("B vector map", fontsize=11, fontweight='bold')
     axs[2, 3].set_aspect('equal')
 
+    per_net_comp_hist = getattr(visualizer_instance, 'per_net_component_history', {})
+    for idx, (net_key, dom_name) in enumerate(subdomain_entries):
+        row_idx = 3 + (idx // 4)
+        col_idx = idx % 4
+        ax_sub = axs[row_idx, col_idx]
+        comp_dict = per_net_comp_hist.get(net_key, {})
+
+        if comp_dict:
+            if len(comp_dict.get("total", [])) == len(steps):
+                ax_sub.plot(steps, comp_dict["total"], label="Total", color="#111111", linestyle="--", linewidth=1.3)
+            if len(comp_dict.get("loss_pde", [])) == len(steps):
+                ax_sub.plot(steps, comp_dict["loss_pde"], label="PDE", linewidth=1.2)
+            if len(comp_dict.get("loss_a", [])) == len(steps):
+                ax_sub.plot(steps, comp_dict["loss_a"], label=r"$A_z$", linewidth=1.2)
+            if len(comp_dict.get("loss_bn", [])) == len(steps):
+                ax_sub.plot(steps, comp_dict["loss_bn"], label=r"$B_n$", linewidth=1.2)
+            if len(comp_dict.get("loss_ht", [])) == len(steps):
+                ax_sub.plot(steps, comp_dict["loss_ht"], label=r"$H_t$", linewidth=1.2)
+            if has_bc_plot and len(comp_dict.get("loss_bc", [])) == len(steps):
+                ax_sub.plot(steps, comp_dict["loss_bc"], label="BC", linewidth=1.2)
+        elif net_key in per_net_hist and len(per_net_hist[net_key]) == len(steps):
+            ax_sub.plot(steps, per_net_hist[net_key], label="Total", color="#111111", linestyle="--", linewidth=1.3)
+
+        title_label = f"{dom_name} ({net_key})" if dom_name != net_key else net_key
+        ax_sub.set_yscale('log')
+        ax_sub.set_title(f"Loss: {title_label}", fontsize=11, fontweight='bold')
+        ax_sub.set_xlabel("Step")
+        ax_sub.set_ylabel("Loss")
+        ax_sub.grid(True, which="both", ls="--", alpha=0.25)
+        ax_sub.legend(loc="upper right", fontsize=8.0, ncol=2)
+
+    for empty_idx in range(num_subdomains, extra_rows * 4):
+        row_idx = 3 + (empty_idx // 4)
+        col_idx = empty_idx % 4
+        axs[row_idx, col_idx].axis('off')
+
     fig.suptitle(f"Training process: Step {epoch}; FPI step {fpi_step}", fontsize=16)
-    plt.tight_layout(rect=[0, 0, 1, 0.96])
+    top_margin = 1.0 - (0.12 / float(total_rows))
+    plt.tight_layout(rect=[0, 0, 1, top_margin])
 
     frame_name = os.path.join(visualizer_instance.output_directory, f"frame_{len(visualizer_instance.frame_paths) + 1:05d}.png")
     plt.savefig(frame_name, dpi=100)
