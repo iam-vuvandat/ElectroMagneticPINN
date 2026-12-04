@@ -221,8 +221,7 @@ def train_adam(
                     f"IF(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e}"
                     f"{bc_str} | "
                     f"{lmb_keys_label} = {lmb.get('loss_pde', 1.0):.2f}/{lmb.get('loss_a', 1.0):.2f}/{lmb.get('loss_bn', 1.0):.2f}/{lmb.get('loss_ht', 1.0):.2f}{lmb_bc_str} | "
-                    f"Time = {epoch_elapsed * 1000.0:.2f}ms
-"
+                    f"Time = {epoch_elapsed * 1000.0:.2f}ms\n"
                     f"    SubNets: {per_net_str}"
                 )
             elif getattr(training_manager_instance, 'relobralo_balancers', None):
@@ -237,8 +236,7 @@ def train_adam(
                     f"IF(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e}"
                     f"{bc_str} | "
                     f"{lmb_keys_label} = {lmb.get('loss_pde', 1.0):.2f}/{lmb.get('loss_a', 1.0):.2f}/{lmb.get('loss_bn', 1.0):.2f}/{lmb.get('loss_ht', 1.0):.2f}{lmb_bc_str} | "
-                    f"Time = {epoch_elapsed * 1000.0:.2f}ms
-"
+                    f"Time = {epoch_elapsed * 1000.0:.2f}ms\n"
                     f"    SubNets: {per_net_str}"
                 )
             else:
@@ -247,8 +245,7 @@ def train_adam(
                     f"PDE = {bd.get('pde_loss', 0.0):.3e} | "
                     f"IF(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e} | "
                     f"BC = {bc_val:.2e} | "
-                    f"Time = {epoch_elapsed * 1000.0:.2f}ms
-"
+                    f"Time = {epoch_elapsed * 1000.0:.2f}ms\n"
                     f"    SubNets: {per_net_str}"
                 )
 
