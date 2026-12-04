@@ -172,7 +172,7 @@ iron_core.physics_config.is_nonlinear = True
 iron_core.training_config.pde_fading_beta = 0.0
 iron_core.training_config.sampling_density_multiplier = 1.0
 iron_core.training_config.number_of_interior_points = 4000
-iron_core.training_config.number_of_surface_points = 6000
+iron_core.training_config.number_of_surface_points = 11000
 
 iron_core.network_config.hidden_layers = 5
 iron_core.network_config.hidden_neurons = 64
@@ -202,7 +202,7 @@ coil_left.physics_config.is_nonlinear = False
 coil_left.training_config.pde_fading_beta = 0.0
 coil_left.training_config.sampling_density_multiplier = 1.0
 coil_left.training_config.number_of_interior_points = 1500
-coil_left.training_config.number_of_surface_points = 2500
+coil_left.training_config.number_of_surface_points = 4000
 
 coil_left.network_config.hidden_layers = 5
 coil_left.network_config.hidden_neurons = 64
@@ -225,7 +225,7 @@ coil_right.physics_config.is_nonlinear = False
 coil_right.training_config.pde_fading_beta = 0.0
 coil_right.training_config.sampling_density_multiplier = 1.0
 coil_right.training_config.number_of_interior_points = 1500
-coil_right.training_config.number_of_surface_points = 2500
+coil_right.training_config.number_of_surface_points = 4000
 
 coil_right.network_config.hidden_layers = 5
 coil_right.network_config.hidden_neurons = 64
