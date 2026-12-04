@@ -95,7 +95,9 @@ class TrainingManager:
                 rho=float(getattr(t_cfg, 'relobralo_rho', 0.999)),
                 anchor_step=int(getattr(t_cfg, 'relobralo_anchor_step', 200)),
                 use_log_loss=bool(getattr(t_cfg, 'relobralo_use_log_loss', False)),
-                log_ema_beta=float(getattr(t_cfg, 'relobralo_log_ema_beta', 0.99))
+                log_ema_beta=float(getattr(t_cfg, 'relobralo_log_ema_beta', 0.99)),
+                min_weight=getattr(t_cfg, 'relobralo_min_weight', None),
+                max_weight=getattr(t_cfg, 'relobralo_max_weight', None)
             )
 
         fpi_eval_pts = int(getattr(t_cfg, 'fpi_eval_points_per_domain', 2000))

@@ -52,6 +52,8 @@ class ElectroMagneticPINN:
             relobralo_temperature=0.1,
             relobralo_rho=0.999,
             relobralo_anchor_step=200,
+            relobralo_min_weight=None,
+            relobralo_max_weight=None,
             relobralo_enable_pde=True,
             relobralo_enable_bc=True,
             relobralo_enable_az=True,

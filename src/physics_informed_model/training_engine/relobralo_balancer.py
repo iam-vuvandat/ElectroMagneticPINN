@@ -13,7 +13,9 @@ class ReLoBRaLoBalancer:
         anchor_step=200,
         eps=1e-12,
         use_log_loss=False,
-        log_ema_beta=0.99
+        log_ema_beta=0.99,
+        min_weight=None,
+        max_weight=None
     ):
         self.keys = tuple(keys)
         self.enabled_keys = set(enabled_keys) if enabled_keys is not None else set(self.keys)
@@ -24,6 +26,8 @@ class ReLoBRaLoBalancer:
         self.eps = float(eps)
         self.use_log_loss = bool(use_log_loss)
         self.log_ema_beta = float(log_ema_beta)
+        self.min_weight = float(min_weight) if min_weight is not None else None
+        self.max_weight = float(max_weight) if max_weight is not None else None
 
         self.lambdas = {k: 1.0 for k in self.keys}
         self.loss_init = None
@@ -47,7 +51,23 @@ class ReLoBRaLoBalancer:
         max_val = max(scaled)
         exps = [math.exp(s - max_val) for s in scaled]
         sum_exp = max(sum(exps), self.eps)
-        return [float(k_count) * (e / sum_exp) for e in exps]
+        base_weights = [float(k_count) * (e / sum_exp) for e in exps]
+
+        if self.max_weight is not None and self.max_weight > 1.0:
+            gamma = math.log(self.max_weight) / math.log(float(k_count))
+            base_weights = [
+                (max(w, 0.0) ** gamma) for w in base_weights
+            ]
+
+        result = []
+        for w in base_weights:
+            val = float(w)
+            if self.min_weight is not None:
+                val = max(val, self.min_weight)
+            if self.max_weight is not None:
+                val = min(val, self.max_weight)
+            result.append(val)
+        return result
 
     def reset_anchors(self, reset_weights=False):
         self.loss_init = None
@@ -126,6 +146,10 @@ class ReLoBRaLoBalancer:
             prev_lambda = float(self.lambdas.get(k, 1.0))
             target_lambda = w_long * hat_long[idx] + (1.0 - w_long) * hat_short[idx]
             new_lambda = self.alpha * prev_lambda + (1.0 - self.alpha) * target_lambda
+            if self.min_weight is not None:
+                new_lambda = max(new_lambda, self.min_weight)
+            if self.max_weight is not None:
+                new_lambda = min(new_lambda, self.max_weight)
             self.lambdas[k] = float(new_lambda)
 
         for k in current_keys:
@@ -208,6 +232,10 @@ class ReLoBRaLoBalancer:
             prev_lambda = float(self.lambdas.get(k, 1.0))
             hist_lambda = rho_sample * prev_lambda + (1.0 - rho_sample) * hat_long[idx]
             new_lambda = self.alpha * hist_lambda + (1.0 - self.alpha) * hat_short[idx]
+            if self.min_weight is not None:
+                new_lambda = max(new_lambda, self.min_weight)
+            if self.max_weight is not None:
+                new_lambda = min(new_lambda, self.max_weight)
             self.lambdas[k] = float(new_lambda)
 
         for k in current_keys:
@@ -229,6 +257,8 @@ class ReLoBRaLoBalancer:
             "eps": self.eps,
             "use_log_loss": bool(self.use_log_loss),
             "log_ema_beta": float(self.log_ema_beta),
+            "min_weight": self.min_weight,
+            "max_weight": self.max_weight,
             "lambdas": dict(self.lambdas),
             "loss_init": dict(self.loss_init) if self.loss_init is not None else None,
             "loss_prev": dict(self.loss_prev) if self.loss_prev is not None else None,
@@ -252,6 +282,8 @@ class ReLoBRaLoBalancer:
         self.eps = float(state.get("eps", self.eps))
         self.use_log_loss = bool(state.get("use_log_loss", self.use_log_loss))
         self.log_ema_beta = float(state.get("log_ema_beta", self.log_ema_beta))
+        self.min_weight = float(state["min_weight"]) if state.get("min_weight") is not None else self.min_weight
+        self.max_weight = float(state["max_weight"]) if state.get("max_weight") is not None else self.max_weight
         if "lambdas" in state and state["lambdas"] is not None:
             self.lambdas = {k: float(v) for k, v in state["lambdas"].items()}
         self.loss_init = (
