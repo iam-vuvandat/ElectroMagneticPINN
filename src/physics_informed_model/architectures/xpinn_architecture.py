@@ -87,6 +87,27 @@ class XPINNArchitecture(nn.Module):
 
         self._initialize_weights()
 
+    def refresh_domain_scale_buffers(self):
+        sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
+        sim_domain.compute_domain_scales(verbose=False)
+        for domain in sim_domain.domains_list:
+            net_key = 'background' if getattr(domain, 'domain_name', '') == 'background' else f'domain_{domain.domain_id}'
+            cx, cy = getattr(domain, 'coord_center', (0.0, 0.0))
+            center_buf = getattr(self, f'coord_center_{net_key}', None)
+            if center_buf is not None:
+                center_buf.copy_(torch.tensor([[cx, cy]], dtype=center_buf.dtype, device=center_buf.device))
+            for buf_prefix, attr_name in (
+                ('coord_scale_', 'L0'),
+                ('scale_L0_', 'L0'),
+                ('scale_A0_', 'A0'),
+                ('scale_B0_', 'B0'),
+                ('scale_H0_', 'H0'),
+                ('scale_nu0_', 'nu0'),
+            ):
+                buf = getattr(self, f'{buf_prefix}{net_key}', None)
+                if buf is not None:
+                    buf.fill_(float(getattr(domain, attr_name)))
+
     def _initialize_nu_network_constant(self, domain, net_key):
         sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
         local_nu0 = float(getattr(domain, 'nu0', sim_domain.nu0))

@@ -23,7 +23,6 @@ def _estimate_domain_characteristic_nu0(domain):
     bh_data = getattr(domain.physics_config, 'bh_curve_data', None)
     if is_nonlinear and isinstance(bh_data, (list, tuple)) and len(bh_data) == 2 and len(bh_data[0]) >= 2:
         b_list = [float(b) for b in bh_data[0]]
-        h_list = [float(h) for h in bh_data[1]]
         b_max_curve = max(b_list)
         b_ref = min(max(0.55 * b_max_curve, 0.8), 1.5)
         b_ref = min(max(b_ref, b_list[1]), b_max_curve)
@@ -52,8 +51,17 @@ def build_domain(self):
         cy = 0.5 * (y_min + y_max)
         half_span = max(0.5 * (x_max - x_min), 0.5 * (y_max - y_min), 1e-9)
 
-        self.coord_center = (cx, cy)
-        self._auto_L0 = half_span
+        sim_domain = getattr(self, 'simulation_domain', None)
+        auto_scales = bool(getattr(sim_domain.physics_config, 'auto_domain_scales', True)) if sim_domain is not None else True
+        use_center_when_fixed = bool(getattr(sim_domain.physics_config, 'auto_domain_coord_centering', True)) if sim_domain is not None else True
+
+        if auto_scales:
+            self.coord_center = (cx, cy)
+            self._auto_L0 = half_span
+        else:
+            self.coord_center = (cx, cy) if use_center_when_fixed else (0.0, 0.0)
+            self._auto_L0 = float(sim_domain.L0) if sim_domain is not None else half_span
+
         self.coord_scale = self.L0
 
         self.hole_tensors = []
@@ -110,5 +118,17 @@ def build_domain(self):
     if self.physics_config.bh_curve_data is None:
         self._compute_constant_bh_curve()
 
-    self._auto_nu0 = _estimate_domain_characteristic_nu0(self)
+    sim_domain = getattr(self, 'simulation_domain', None)
+    auto_scales = bool(getattr(sim_domain.physics_config, 'auto_domain_scales', True)) if sim_domain is not None else True
+
+    if auto_scales:
+        self._auto_nu0 = _estimate_domain_characteristic_nu0(self)
+    elif sim_domain is not None:
+        self._auto_nu0 = float(sim_domain.nu0)
+        self._auto_B0 = float(sim_domain.B0)
+        self._auto_H0 = float(sim_domain.H0)
+        self._auto_A0 = float(sim_domain.A0)
+    else:
+        self._auto_nu0 = _estimate_domain_characteristic_nu0(self)
+
     return self

@@ -1,7 +1,6 @@
 import math
 from typing import List, Tuple, Dict, Any, Optional
 from types import SimpleNamespace
-from functools import cached_property
 import torch
 
 from simulation_domain_engine.boundary.boundary import Boundary
@@ -38,7 +37,8 @@ class SimulationDomain:
             scale_H0=800000.0,
             scale_nu0=VACUUM_RELUCTIVITY,
             allow_overlapping_domains=False,
-            auto_domain_scales=True
+            auto_domain_scales=True,
+            auto_domain_coord_centering=True
         )
 
         self.boundary = Boundary(simulation_domain=self)
@@ -51,21 +51,21 @@ class SimulationDomain:
 
     @property
     def L0(self) -> float:
-        return float(self.physics_config.scale_L0)
+        return max(float(self.physics_config.scale_L0), 1e-12)
 
     @property
     def H0(self) -> float:
-        return float(self.physics_config.scale_H0)
+        return max(float(self.physics_config.scale_H0), 1e-12)
 
     @property
     def nu0(self) -> float:
-        return float(self.physics_config.scale_nu0)
+        return max(float(self.physics_config.scale_nu0), 1e-12)
 
-    @cached_property
+    @property
     def A0(self) -> float:
         return (self.H0 * self.L0) / self.nu0
 
-    @cached_property
+    @property
     def B0(self) -> float:
         return self.H0 / self.nu0
 
@@ -102,80 +102,123 @@ class SimulationDomain:
         if not self.domains_list:
             return {}
 
+        self.clear_scale_cache()
+        auto_scales = bool(getattr(self.physics_config, 'auto_domain_scales', True))
+        use_center_when_fixed = bool(getattr(self.physics_config, 'auto_domain_coord_centering', True))
+
         for dom in self.domains_list:
             if dom.outline_tensor is None:
                 dom.build_domain()
-            dom.coord_scale = dom.L0
 
-        active_sources = []
-        for dom in self.domains_list:
-            if getattr(dom, 'domain_name', '') == 'background':
-                continue
-            jz_char, hc_char = self._estimate_domain_source_fields(dom)
-            l_eff = min(dom.L0, math.sqrt(max(dom.section_area, 1e-12)))
-            h_from_j = jz_char * l_eff
-            h_src = max(h_from_j, hc_char)
+        if not auto_scales:
+            global_L0 = self.L0
+            global_nu0 = self.nu0
+            global_B0 = self.B0
+            global_H0 = self.H0
+            global_A0 = self.A0
 
-            if h_src > 1e-9:
-                b_src = h_src / max(dom.nu0, 1e-12)
-                dom._auto_B0 = max(b_src, 1e-6)
-                dom._auto_H0 = dom.nu0 * dom.B0
-                dom._auto_A0 = dom.B0 * dom.L0
-                active_sources.append((dom, dom.H0, dom.B0, dom.L0))
-
-        if not active_sources:
-            fallback_b0 = max(self.B0, 1e-4)
             for dom in self.domains_list:
-                dom._auto_B0 = fallback_b0
-                dom._auto_H0 = dom.nu0 * dom.B0
-                dom._auto_A0 = dom.B0 * dom.L0
+                x_min = float(torch.min(dom.outline_tensor[:, 0]).item())
+                x_max = float(torch.max(dom.outline_tensor[:, 0]).item())
+                y_min = float(torch.min(dom.outline_tensor[:, 1]).item())
+                y_max = float(torch.max(dom.outline_tensor[:, 1]).item())
+                cx = 0.5 * (x_min + x_max)
+                cy = 0.5 * (y_min + y_max)
+
+                dom.coord_center = (cx, cy) if use_center_when_fixed else (0.0, 0.0)
+                dom._auto_L0 = global_L0
+                dom._auto_nu0 = global_nu0
+                dom._auto_B0 = global_B0
+                dom._auto_H0 = global_H0
+                dom._auto_A0 = global_A0
+                dom.coord_scale = dom.L0
+
+            mode_label = "Global Fixed Scales"
         else:
             for dom in self.domains_list:
-                is_bg = (getattr(dom, 'domain_name', '') == 'background')
-                jz_char, hc_char = self._estimate_domain_source_fields(dom)
-                if not is_bg and max(jz_char, hc_char) > 1e-9:
+                x_min = float(torch.min(dom.outline_tensor[:, 0]).item())
+                x_max = float(torch.max(dom.outline_tensor[:, 0]).item())
+                y_min = float(torch.min(dom.outline_tensor[:, 1]).item())
+                y_max = float(torch.max(dom.outline_tensor[:, 1]).item())
+                cx = 0.5 * (x_min + x_max)
+                cy = 0.5 * (y_min + y_max)
+                half_span = max(0.5 * (x_max - x_min), 0.5 * (y_max - y_min), 1e-9)
+
+                dom.coord_center = (cx, cy)
+                dom._auto_L0 = half_span
+                dom.coord_scale = dom.L0
+
+            active_sources = []
+            for dom in self.domains_list:
+                if getattr(dom, 'domain_name', '') == 'background':
                     continue
+                jz_char, hc_char = self._estimate_domain_source_fields(dom)
+                l_eff = min(dom.L0, math.sqrt(max(dom.section_area, 1e-12)))
+                h_from_j = jz_char * l_eff
+                h_src = max(h_from_j, hc_char)
 
-                cx, cy = dom.coord_center
-                d_x_min = float(torch.min(dom.outline_tensor[:, 0]).item())
-                d_x_max = float(torch.max(dom.outline_tensor[:, 0]).item())
-                d_y_min = float(torch.min(dom.outline_tensor[:, 1]).item())
-                d_y_max = float(torch.max(dom.outline_tensor[:, 1]).item())
+                if h_src > 1e-9:
+                    b_src = h_src / max(dom.nu0, 1e-12)
+                    dom._auto_B0 = max(b_src, 1e-6)
+                    dom._auto_H0 = dom.nu0 * dom.B0
+                    dom._auto_A0 = dom.B0 * dom.L0
+                    active_sources.append((dom, dom.H0, dom.B0, dom.L0))
 
-                h_incident = 0.0
-                b_ambient = 0.0
-                for src_dom, src_h0, src_b0, src_l0 in active_sources:
-                    scx, scy = src_dom.coord_center
-                    dist = math.hypot(cx - scx, cy - scy)
-                    encloses_src = (d_x_min <= scx <= d_x_max) and (d_y_min <= scy <= d_y_max)
+            if not active_sources:
+                fallback_b0 = max(self.B0, 1e-4)
+                for dom in self.domains_list:
+                    dom._auto_B0 = fallback_b0
+                    dom._auto_H0 = dom.nu0 * dom.B0
+                    dom._auto_A0 = dom.B0 * dom.L0
+            else:
+                for dom in self.domains_list:
+                    is_bg = (getattr(dom, 'domain_name', '') == 'background')
+                    jz_char, hc_char = self._estimate_domain_source_fields(dom)
+                    if not is_bg and max(jz_char, hc_char) > 1e-9:
+                        continue
+
+                    cx, cy = dom.coord_center
+                    d_x_min = float(torch.min(dom.outline_tensor[:, 0]).item())
+                    d_x_max = float(torch.max(dom.outline_tensor[:, 0]).item())
+                    d_y_min = float(torch.min(dom.outline_tensor[:, 1]).item())
+                    d_y_max = float(torch.max(dom.outline_tensor[:, 1]).item())
+
+                    h_incident = 0.0
+                    b_ambient = 0.0
+                    for src_dom, src_h0, src_b0, src_l0 in active_sources:
+                        scx, scy = src_dom.coord_center
+                        dist = math.hypot(cx - scx, cy - scy)
+                        encloses_src = (d_x_min <= scx <= d_x_max) and (d_y_min <= scy <= d_y_max)
+
+                        if is_bg:
+                            geom_factor = min(1.0, src_l0 / max(dom.L0, 1e-12))
+                        elif encloses_src:
+                            geom_factor = min(1.0, src_l0 / max(0.5 * (dom.L0 + src_l0), 1e-12))
+                        else:
+                            geom_factor = min(1.0, (src_l0 + dom.L0) / max(dist, src_l0 + dom.L0, 1e-12))
+
+                        h_incident = max(h_incident, src_h0 * geom_factor)
+                        b_ambient = max(b_ambient, src_b0 * geom_factor)
 
                     if is_bg:
-                        geom_factor = min(1.0, src_l0 / max(dom.L0, 1e-12))
-                    elif encloses_src:
-                        geom_factor = min(1.0, src_l0 / max(0.5 * (dom.L0 + src_l0), 1e-12))
+                        b_est = max(b_ambient, 1e-5)
                     else:
-                        geom_factor = min(1.0, (src_l0 + dom.L0) / max(dist, src_l0 + dom.L0, 1e-12))
+                        b_from_h = h_incident / max(dom.nu0, 1e-12)
+                        b_est = max(b_from_h, b_ambient, 1e-5)
+                        bh_data = getattr(dom.physics_config, 'bh_curve_data', None)
+                        if bool(getattr(dom.physics_config, 'is_nonlinear', False)) and isinstance(bh_data, (list, tuple)) and len(bh_data) == 2:
+                            b_sat = float(max(bh_data[0]))
+                            b_est = min(b_est, 0.85 * b_sat)
 
-                    h_incident = max(h_incident, src_h0 * geom_factor)
-                    b_ambient = max(b_ambient, src_b0 * geom_factor)
+                    dom._auto_B0 = b_est
+                    dom._auto_H0 = dom.nu0 * dom.B0
+                    dom._auto_A0 = dom.B0 * dom.L0
 
-                if is_bg:
-                    b_est = max(b_ambient, 1e-5)
-                else:
-                    b_from_h = h_incident / max(dom.nu0, 1e-12)
-                    b_est = max(b_from_h, b_ambient, 1e-5)
-                    bh_data = getattr(dom.physics_config, 'bh_curve_data', None)
-                    if bool(getattr(dom.physics_config, 'is_nonlinear', False)) and isinstance(bh_data, (list, tuple)) and len(bh_data) == 2:
-                        b_sat = float(max(bh_data[0]))
-                        b_est = min(b_est, 0.85 * b_sat)
-
-                dom._auto_B0 = b_est
-                dom._auto_H0 = dom.nu0 * dom.B0
-                dom._auto_A0 = dom.B0 * dom.L0
+            mode_label = "Auto-Normalized"
 
         summary = {}
         if verbose:
-            print("[*] Per-Domain Characteristic Physical Scales (Auto-Normalized):")
+            print(f"[*] Per-Domain Characteristic Physical Scales ({mode_label}):")
         for dom in self.domains_list:
             d_name = getattr(dom, 'domain_name', f'domain_{dom.domain_id}')
             summary[d_name] = {
