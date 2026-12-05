@@ -21,6 +21,7 @@ class TrainingManager:
 
         t_cfg = self.electro_magnetic_pinn.training_config
 
+        self.enable_per_network_loss = bool(getattr(t_cfg, 'enable_per_network_loss', True))
         self.base_learning_rate_adam = getattr(t_cfg, 'adam_learning_rate', getattr(t_cfg, 'learning_rate_adam', 1e-3))
         self.adam_lr_scheduler = getattr(t_cfg, 'adam_lr_scheduler', 'linear')
         self.target_loss_threshold = getattr(t_cfg, 'target_loss_threshold', getattr(t_cfg, 'target_loss', 1e-5))
@@ -41,13 +42,36 @@ class TrainingManager:
             if dom_lr is not None:
                 domain_lr_map[d_key] = float(dom_lr)
 
-        self.optimizers_adam = {
-            net_key: optim.Adam(
-                sub_net.parameters(),
-                lr=domain_lr_map.get(net_key, self.base_learning_rate_adam)
-            )
-            for net_key, sub_net in model.networks.items()
-        }
+        self.global_param_group_net_keys = []
+        if self.enable_per_network_loss:
+            self.optimizers_adam = {
+                net_key: optim.Adam(
+                    sub_net.parameters(),
+                    lr=domain_lr_map.get(net_key, self.base_learning_rate_adam)
+                )
+                for net_key, sub_net in model.networks.items()
+            }
+        else:
+            param_groups = []
+            for net_key, sub_net in model.networks.items():
+                params = list(sub_net.parameters())
+                if params:
+                    self.global_param_group_net_keys.append(net_key)
+                    param_groups.append({
+                        "params": params,
+                        "lr": domain_lr_map.get(net_key, self.base_learning_rate_adam)
+                    })
+            if param_groups:
+                self.optimizers_adam = {
+                    "global": optim.Adam(param_groups, lr=self.base_learning_rate_adam)
+                }
+            else:
+                self.optimizers_adam = {
+                    "global": optim.Adam(model.networks.parameters(), lr=self.base_learning_rate_adam)
+                }
+
+        loss_mode_label = "Per-Network" if self.enable_per_network_loss else "Global"
+        print(f"[*] Training loss mode: {loss_mode_label}")
 
         self.optimizer_lbfgs = optim.LBFGS(
             model.networks.parameters(),
@@ -78,7 +102,7 @@ class TrainingManager:
                 mgda_max_iters=int(getattr(t_cfg, 'moo_mgda_max_iters', 20)),
                 min_component_weight=float(getattr(t_cfg, 'moo_min_component_weight', 1e-4))
             )
-            print(f"[*] Multi-Objective Optimization (MOO) ENABLED: method='{self.moo_solver.method}'")
+            print(f"[*] Multi-Objective Optimization (MOO) ENABLED: method='{self.moo_solver.method}' ({loss_mode_label})")
 
         self.enable_interface_balancing = False if self.enable_moo else bool(getattr(t_cfg, 'enable_interface_balancing', True))
         self.interface_balancer = None
@@ -117,8 +141,9 @@ class TrainingManager:
             enabled_relobralo_keys = tuple(
                 k for k in balancer_keys if relobralo_flag_map.get(k, True)
             )
+            balancer_target_keys = list(model.networks.keys()) if self.enable_per_network_loss else ["global"]
             self.relobralo_balancers = {
-                net_key: ReLoBRaLoBalancer(
+                bal_key: ReLoBRaLoBalancer(
                     keys=balancer_keys,
                     enabled_keys=enabled_relobralo_keys,
                     alpha=float(getattr(t_cfg, 'relobralo_alpha', 0.999)),
@@ -130,7 +155,7 @@ class TrainingManager:
                     min_weight=getattr(t_cfg, 'relobralo_min_weight', None),
                     max_weight=getattr(t_cfg, 'relobralo_max_weight', None)
                 )
-                for net_key in model.networks.keys()
+                for bal_key in balancer_target_keys
             }
 
         fpi_eval_pts = int(getattr(t_cfg, 'fpi_eval_points_per_domain', 2000))

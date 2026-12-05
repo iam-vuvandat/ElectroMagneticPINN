@@ -37,6 +37,8 @@ def train_adam(
     t_cfg = getattr(pinn, 'training_config', None)
     sim_domain = pinn.simulation_domain_engine_instance
 
+    enable_per_network_loss = bool(getattr(training_manager_instance, 'enable_per_network_loss', True))
+
     default_lr_begin = float(getattr(t_cfg, 'adam_learning_rate', training_manager_instance.base_learning_rate_adam))
     default_lr_finish = float(getattr(t_cfg, 'adam_eta_min', 1e-6))
 
@@ -68,20 +70,33 @@ def train_adam(
     total_iters = max(int(epochs), 1)
     optimizers_adam = training_manager_instance.optimizers_adam
     schedulers_adam = {}
+    global_group_keys = getattr(training_manager_instance, 'global_param_group_net_keys', [])
 
-    for net_key, opt in optimizers_adam.items():
-        net_start_lr = domain_lr_override.get(net_key, base_lr)
-        net_end_lr = min(eta_min, net_start_lr)
-        for param_group in opt.param_groups:
-            param_group['initial_lr'] = net_start_lr
-            param_group['lr'] = net_start_lr
-        schedulers_adam[net_key] = _build_adam_scheduler(
-            opt, scheduler_mode, net_start_lr, net_end_lr, total_iters
-        )
+    for opt_key, opt in optimizers_adam.items():
+        if opt_key == "global":
+            for idx, param_group in enumerate(opt.param_groups):
+                group_net_key = global_group_keys[idx] if idx < len(global_group_keys) else None
+                group_lr = domain_lr_override.get(group_net_key, base_lr) if group_net_key else base_lr
+                param_group['initial_lr'] = group_lr
+                param_group['lr'] = group_lr
+            net_end_lr = min(eta_min, base_lr)
+            schedulers_adam[opt_key] = _build_adam_scheduler(
+                opt, scheduler_mode, base_lr, net_end_lr, total_iters
+            )
+        else:
+            net_start_lr = domain_lr_override.get(opt_key, base_lr)
+            net_end_lr = min(eta_min, net_start_lr)
+            for param_group in opt.param_groups:
+                param_group['initial_lr'] = net_start_lr
+                param_group['lr'] = net_start_lr
+            schedulers_adam[opt_key] = _build_adam_scheduler(
+                opt, scheduler_mode, net_start_lr, net_end_lr, total_iters
+            )
 
     stop_reason = f"Completed all {epochs} epochs."
     non_finite_streak = 0
     training_manager_instance.completed_adam_epochs = 0
+    all_net_keys = list(model.networks.keys())
 
     for epoch in range(epochs):
         epoch_start_time = time.perf_counter()
@@ -97,7 +112,7 @@ def train_adam(
         )
 
         if use_moo:
-            total_loss, losses_by_net, per_net_raw = training_manager_instance.compute_loss(
+            total_loss, losses_dict, raw_dict = training_manager_instance.compute_loss(
                 domains_data,
                 update_relobralo=False,
                 is_resampling_step=is_resampling_step,
@@ -106,15 +121,15 @@ def train_adam(
             )
             all_finite = (
                 torch.isfinite(total_loss)
-                and all(torch.isfinite(l_val) for l_val in losses_by_net.values())
+                and all(torch.isfinite(l_val) for l_val in losses_dict.values())
                 and all(
                     torch.isfinite(c_val)
-                    for comp_dict in per_net_raw.values()
+                    for comp_dict in raw_dict.values()
                     for c_val in comp_dict.values()
                 )
             )
         else:
-            total_loss, losses_by_net = training_manager_instance.compute_loss(
+            total_loss, losses_dict = training_manager_instance.compute_loss(
                 domains_data,
                 update_relobralo=True,
                 is_resampling_step=is_resampling_step,
@@ -122,7 +137,7 @@ def train_adam(
                 return_raw_components=False
             )
             all_finite = torch.isfinite(total_loss) and all(
-                torch.isfinite(l_val) for l_val in losses_by_net.values()
+                torch.isfinite(l_val) for l_val in losses_dict.values()
             )
 
         if not all_finite:
@@ -136,47 +151,73 @@ def train_adam(
         for opt in optimizers_adam.values():
             opt.zero_grad(set_to_none=True)
 
-        net_keys = list(losses_by_net.keys())
+        if enable_per_network_loss:
+            net_keys = list(losses_dict.keys())
+            if use_moo:
+                moo_solver = training_manager_instance.moo_solver
+                eff_weights_per_net = {}
+                for idx, k in enumerate(net_keys):
+                    eff_w = moo_solver.compute_and_assign_gradients(
+                        net_key=k,
+                        network=model.networks[k],
+                        loss_components_dict=raw_dict[k],
+                        retain_graph=(idx < len(net_keys) - 1)
+                    )
+                    eff_weights_per_net[k] = eff_w
 
-        if use_moo:
-            moo_solver = training_manager_instance.moo_solver
-            eff_weights_per_net = {}
-            for idx, k in enumerate(net_keys):
-                eff_w = moo_solver.compute_and_assign_gradients(
-                    net_key=k,
-                    network=model.networks[k],
-                    loss_components_dict=per_net_raw[k],
-                    retain_graph=(idx < len(net_keys) - 1)
-                )
-                eff_weights_per_net[k] = eff_w
+                bd = training_manager_instance.last_loss_breakdown
+                if eff_weights_per_net:
+                    all_comp_keys = list(next(iter(eff_weights_per_net.values())).keys())
+                    mean_eff_weights = {
+                        ck: sum(eff_weights_per_net[nk].get(ck, 0.0) for nk in net_keys) / float(len(net_keys))
+                        for ck in all_comp_keys
+                    }
+                    bd["relobralo_lambdas"] = mean_eff_weights
+                    per_net_bd = bd.get("per_network", {})
+                    for nk, ew in eff_weights_per_net.items():
+                        if nk in per_net_bd:
+                            per_net_bd[nk]["lambdas"] = dict(ew)
+            else:
+                for idx, k in enumerate(net_keys):
+                    loss_k = losses_dict[k]
+                    if loss_k.requires_grad:
+                        loss_k.backward(retain_graph=(idx < len(net_keys) - 1))
 
-            bd = training_manager_instance.last_loss_breakdown
-            if eff_weights_per_net:
-                all_comp_keys = list(next(iter(eff_weights_per_net.values())).keys())
-                mean_eff_weights = {
-                    ck: sum(eff_weights_per_net[nk].get(ck, 0.0) for nk in net_keys) / float(len(net_keys))
-                    for ck in all_comp_keys
-                }
-                bd["relobralo_lambdas"] = mean_eff_weights
-                per_net_bd = bd.get("per_network", {})
-                for nk, ew in eff_weights_per_net.items():
-                    if nk in per_net_bd:
-                        per_net_bd[nk]["lambdas"] = dict(ew)
+            for k in net_keys:
+                if max_clip_norm > 0.0:
+                    torch.nn.utils.clip_grad_norm_(
+                        model.networks[k].parameters(),
+                        max_norm=max_clip_norm
+                    )
+                optimizers_adam[k].step()
+                if schedulers_adam[k] is not None:
+                    schedulers_adam[k].step()
         else:
-            for idx, k in enumerate(net_keys):
-                loss_k = losses_by_net[k]
-                if loss_k.requires_grad:
-                    loss_k.backward(retain_graph=(idx < len(net_keys) - 1))
+            if use_moo:
+                moo_solver = training_manager_instance.moo_solver
+                eff_w = moo_solver.compute_and_assign_gradients(
+                    net_key="global",
+                    network=model.networks,
+                    loss_components_dict=raw_dict["global"],
+                    retain_graph=False
+                )
+                bd = training_manager_instance.last_loss_breakdown
+                bd["relobralo_lambdas"] = dict(eff_w)
+                per_net_bd = bd.get("per_network", {})
+                for nk in per_net_bd:
+                    per_net_bd[nk]["lambdas"] = dict(eff_w)
+            else:
+                if total_loss.requires_grad:
+                    total_loss.backward()
 
-        for k in net_keys:
             if max_clip_norm > 0.0:
                 torch.nn.utils.clip_grad_norm_(
-                    model.networks[k].parameters(),
+                    model.networks.parameters(),
                     max_norm=max_clip_norm
                 )
-            optimizers_adam[k].step()
-            if schedulers_adam[k] is not None:
-                schedulers_adam[k].step()
+            optimizers_adam["global"].step()
+            if schedulers_adam["global"] is not None:
+                schedulers_adam["global"].step()
 
         epoch_elapsed = time.perf_counter() - epoch_start_time
 
@@ -201,12 +242,15 @@ def train_adam(
             first_opt = next(iter(optimizers_adam.values()))
             current_lr = first_opt.param_groups[0]['lr']
 
+            per_net_vals = bd.get('per_net_losses', {})
             per_net_str = " | ".join(
-                f"{k}({domain_name_map.get(k, k)})={losses_by_net[k].item():.2e}"
+                f"{k}({domain_name_map.get(k, k)})={per_net_vals.get(k, 0.0):.2e}"
                 if domain_name_map.get(k, k) != k
-                else f"{k}={losses_by_net[k].item():.2e}"
-                for k in net_keys
+                else f"{k}={per_net_vals.get(k, 0.0):.2e}"
+                for k in all_net_keys
             )
+
+            mode_tag = "PerNet" if enable_per_network_loss else "Global"
 
             if use_moo:
                 lmb = bd.get('relobralo_lambdas', {})
@@ -216,7 +260,7 @@ def train_adam(
                 lmb_keys_label = f"{moo_tag}(pde/a/bn/ht/bc)" if has_bc else f"{moo_tag}(pde/a/bn/ht)"
                 lmb_bc_str = f"/{lmb.get('loss_bc', 0.0):.2f}" if has_bc else ""
                 print(
-                    f"Adam Epoch {epoch + 1:05d} | LR = {current_lr:.2e} | Total = {current_loss_value:.4e} | "
+                    f"Adam Epoch {epoch + 1:05d} [{mode_tag}] | LR = {current_lr:.2e} | Total = {current_loss_value:.4e} | "
                     f"PDE = {bd.get('pde_loss', 0.0):.3e} | "
                     f"IF(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e}"
                     f"{bc_str} | "
@@ -231,7 +275,7 @@ def train_adam(
                 lmb_keys_label = "Lambda(pde/a/bn/ht/bc)" if has_bc else "Lambda(pde/a/bn/ht)"
                 lmb_bc_str = f"/{lmb.get('loss_bc', 1.0):.2f}" if has_bc else ""
                 print(
-                    f"Adam Epoch {epoch + 1:05d} | LR = {current_lr:.2e} | Total = {current_loss_value:.4e} | "
+                    f"Adam Epoch {epoch + 1:05d} [{mode_tag}] | LR = {current_lr:.2e} | Total = {current_loss_value:.4e} | "
                     f"PDE = {bd.get('pde_loss', 0.0):.3e} | "
                     f"IF(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e}"
                     f"{bc_str} | "
@@ -241,7 +285,7 @@ def train_adam(
                 )
             else:
                 print(
-                    f"Adam Epoch {epoch + 1:05d} | LR = {current_lr:.2e} | Total = {current_loss_value:.4e} | "
+                    f"Adam Epoch {epoch + 1:05d} [{mode_tag}] | LR = {current_lr:.2e} | Total = {current_loss_value:.4e} | "
                     f"PDE = {bd.get('pde_loss', 0.0):.3e} | "
                     f"IF(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e} | "
                     f"BC = {bc_val:.2e} | "

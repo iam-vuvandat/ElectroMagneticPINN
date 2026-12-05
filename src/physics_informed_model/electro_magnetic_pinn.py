@@ -27,6 +27,7 @@ class ElectroMagneticPINN:
         )
         
         self.training_config = SimpleNamespace(
+            enable_per_network_loss=True,
             enable_linear_warmup_stage=True,
             enable_nonlinear_adaptation_stage=True,
             enable_lbfgs_refinement_stage=True,

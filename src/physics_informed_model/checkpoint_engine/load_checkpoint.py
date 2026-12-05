@@ -99,6 +99,12 @@ def load_checkpoint(pinn_instance, filepath=None):
 
     tm = pinn_instance.training_manager_instance
     if tm:
+        desired_per_net = bool(getattr(pinn_instance.training_config, "enable_per_network_loss", True))
+        if getattr(tm, "enable_per_network_loss", True) != desired_per_net:
+            from training_engine.training_manager import TrainingManager
+            pinn_instance.training_manager_instance = TrainingManager(electro_magnetic_pinn=pinn_instance)
+            tm = pinn_instance.training_manager_instance
+
         opts_sd = checkpoint_data.get("optimizers_adam_state_dict")
         if opts_sd and getattr(tm, "optimizers_adam", None):
             for k, opt_sd in opts_sd.items():

@@ -15,6 +15,8 @@ def compute_loss(
     dummy_param = next(model.parameters())
     zero_tensor = (dummy_param * 0.0).sum()
 
+    enable_per_network_loss = bool(getattr(training_manager_instance, 'enable_per_network_loss', True))
+
     net_keys = list(model.networks.keys())
     per_net_raw = {
         net_key: {
@@ -25,6 +27,12 @@ def compute_loss(
             "loss_bc": zero_tensor,
         }
         for net_key in net_keys
+    }
+
+    global_if_raw = {
+        "loss_a": zero_tensor,
+        "loss_bn": zero_tensor,
+        "loss_ht": zero_tensor,
     }
 
     az_if_sum = 0.0
@@ -160,6 +168,10 @@ def compute_loss(
         weighted_bn = w_if * w_bn * bn_l
         weighted_ht = w_if * w_ht * ht_l
 
+        global_if_raw["loss_a"] = global_if_raw["loss_a"] + weighted_az
+        global_if_raw["loss_bn"] = global_if_raw["loss_bn"] + weighted_bn
+        global_if_raw["loss_ht"] = global_if_raw["loss_ht"] + weighted_ht
+
         if key_a in per_net_raw:
             per_net_raw[key_a]["loss_a"] = per_net_raw[key_a]["loss_a"] + weighted_az
             per_net_raw[key_a]["loss_bn"] = per_net_raw[key_a]["loss_bn"] + weighted_bn
@@ -201,59 +213,124 @@ def compute_loss(
     balancers = {} if use_raw_mode else getattr(training_manager_instance, 'relobralo_balancers', {})
     step = getattr(training_manager_instance, 'global_step', 0)
 
+    total_bc_tensor = sum((per_net_raw[k]["loss_bc"] for k in net_keys), zero_tensor)
+
     losses_by_net = {}
     per_net_breakdown = {}
     lambdas_summary = {}
 
-    for net_key in net_keys:
-        raw_k = {
-            "loss_pde": per_net_raw[net_key]["loss_pde"],
-            "loss_a": per_net_raw[net_key]["loss_a"],
-            "loss_bn": per_net_raw[net_key]["loss_bn"],
-            "loss_ht": per_net_raw[net_key]["loss_ht"],
+    if enable_per_network_loss:
+        for net_key in net_keys:
+            raw_k = {
+                "loss_pde": per_net_raw[net_key]["loss_pde"],
+                "loss_a": per_net_raw[net_key]["loss_a"],
+                "loss_bn": per_net_raw[net_key]["loss_bn"],
+                "loss_ht": per_net_raw[net_key]["loss_ht"],
+            }
+            if enforce_method == 'soft_loss':
+                raw_k["loss_bc"] = per_net_raw[net_key]["loss_bc"]
+
+            curr_lambdas = scheduler.get_weights(step=step, keys=raw_k.keys()) if scheduler is not None else None
+            bal_k = balancers.get(net_key) if balancers else None
+
+            if use_raw_mode:
+                lambdas_k = {k: 1.0 for k in raw_k.keys()}
+            elif curr_lambdas is not None:
+                lambdas_k = curr_lambdas
+            elif bal_k is not None:
+                if update_relobralo:
+                    lambdas_k = bal_k.update(raw_k, is_resampling_step=is_resampling_step)
+                else:
+                    lambdas_k = bal_k.get_weights(raw_k.keys())
+            else:
+                lambdas_k = {k: 1.0 for k in raw_k.keys()}
+
+            loss_k = (
+                lambdas_k["loss_pde"] * per_net_raw[net_key]["loss_pde"]
+                + lambdas_k["loss_a"] * per_net_raw[net_key]["loss_a"]
+                + lambdas_k["loss_bn"] * per_net_raw[net_key]["loss_bn"]
+                + lambdas_k["loss_ht"] * per_net_raw[net_key]["loss_ht"]
+            )
+            if enforce_method == 'soft_loss':
+                loss_k = loss_k + lambdas_k.get("loss_bc", 1.0) * per_net_raw[net_key]["loss_bc"]
+
+            losses_by_net[net_key] = loss_k
+            per_net_breakdown[net_key] = {
+                "loss_pde": per_net_raw[net_key]["loss_pde"].item(),
+                "loss_a": per_net_raw[net_key]["loss_a"].item(),
+                "loss_bn": per_net_raw[net_key]["loss_bn"].item(),
+                "loss_ht": per_net_raw[net_key]["loss_ht"].item(),
+                "loss_bc": per_net_raw[net_key]["loss_bc"].item(),
+                "lambdas": dict(lambdas_k),
+                "total": loss_k.item()
+            }
+            if not lambdas_summary:
+                lambdas_summary = dict(lambdas_k)
+
+        total_loss = sum(losses_by_net.values(), zero_tensor)
+        per_net_losses_log = {k: v.item() for k, v in losses_by_net.items()}
+        losses_return = losses_by_net
+        raw_return = per_net_raw
+    else:
+        global_raw = {
+            "loss_pde": total_pde_tensor,
+            "loss_a": global_if_raw["loss_a"],
+            "loss_bn": global_if_raw["loss_bn"],
+            "loss_ht": global_if_raw["loss_ht"],
         }
         if enforce_method == 'soft_loss':
-            raw_k["loss_bc"] = per_net_raw[net_key]["loss_bc"]
+            global_raw["loss_bc"] = total_bc_tensor
 
-        curr_lambdas = scheduler.get_weights(step=step, keys=raw_k.keys()) if scheduler is not None else None
-        bal_k = balancers.get(net_key) if balancers else None
+        curr_lambdas = scheduler.get_weights(step=step, keys=global_raw.keys()) if scheduler is not None else None
+        bal_global = balancers.get("global") if balancers else None
 
         if use_raw_mode:
-            lambdas_k = {k: 1.0 for k in raw_k.keys()}
+            global_lambdas = {k: 1.0 for k in global_raw.keys()}
         elif curr_lambdas is not None:
-            lambdas_k = curr_lambdas
-        elif bal_k is not None:
+            global_lambdas = curr_lambdas
+        elif bal_global is not None:
             if update_relobralo:
-                lambdas_k = bal_k.update(raw_k, is_resampling_step=is_resampling_step)
+                global_lambdas = bal_global.update(global_raw, is_resampling_step=is_resampling_step)
             else:
-                lambdas_k = bal_k.get_weights(raw_k.keys())
+                global_lambdas = bal_global.get_weights(global_raw.keys())
         else:
-            lambdas_k = {k: 1.0 for k in raw_k.keys()}
+            global_lambdas = {k: 1.0 for k in global_raw.keys()}
 
-        loss_k = (
-            lambdas_k["loss_pde"] * per_net_raw[net_key]["loss_pde"]
-            + lambdas_k["loss_a"] * per_net_raw[net_key]["loss_a"]
-            + lambdas_k["loss_bn"] * per_net_raw[net_key]["loss_bn"]
-            + lambdas_k["loss_ht"] * per_net_raw[net_key]["loss_ht"]
+        total_loss = (
+            global_lambdas["loss_pde"] * global_raw["loss_pde"]
+            + global_lambdas["loss_a"] * global_raw["loss_a"]
+            + global_lambdas["loss_bn"] * global_raw["loss_bn"]
+            + global_lambdas["loss_ht"] * global_raw["loss_ht"]
         )
         if enforce_method == 'soft_loss':
-            loss_k = loss_k + lambdas_k.get("loss_bc", 1.0) * per_net_raw[net_key]["loss_bc"]
+            total_loss = total_loss + global_lambdas.get("loss_bc", 1.0) * global_raw["loss_bc"]
 
-        losses_by_net[net_key] = loss_k
-        per_net_breakdown[net_key] = {
-            "loss_pde": per_net_raw[net_key]["loss_pde"].item(),
-            "loss_a": per_net_raw[net_key]["loss_a"].item(),
-            "loss_bn": per_net_raw[net_key]["loss_bn"].item(),
-            "loss_ht": per_net_raw[net_key]["loss_ht"].item(),
-            "loss_bc": per_net_raw[net_key]["loss_bc"].item(),
-            "lambdas": dict(lambdas_k),
-            "total": loss_k.item()
-        }
-        if not lambdas_summary:
-            lambdas_summary = dict(lambdas_k)
+        lambdas_summary = dict(global_lambdas)
+        per_net_losses_log = {}
+        for net_key in net_keys:
+            diag_total = (
+                global_lambdas["loss_pde"] * per_net_raw[net_key]["loss_pde"]
+                + global_lambdas["loss_a"] * per_net_raw[net_key]["loss_a"]
+                + global_lambdas["loss_bn"] * per_net_raw[net_key]["loss_bn"]
+                + global_lambdas["loss_ht"] * per_net_raw[net_key]["loss_ht"]
+            )
+            if enforce_method == 'soft_loss':
+                diag_total = diag_total + global_lambdas.get("loss_bc", 1.0) * per_net_raw[net_key]["loss_bc"]
 
-    total_bc_tensor = sum((per_net_raw[k]["loss_bc"] for k in net_keys), zero_tensor)
-    total_loss = sum(losses_by_net.values(), zero_tensor)
+            diag_val = diag_total.item()
+            per_net_losses_log[net_key] = diag_val
+            per_net_breakdown[net_key] = {
+                "loss_pde": per_net_raw[net_key]["loss_pde"].item(),
+                "loss_a": per_net_raw[net_key]["loss_a"].item(),
+                "loss_bn": per_net_raw[net_key]["loss_bn"].item(),
+                "loss_ht": per_net_raw[net_key]["loss_ht"].item(),
+                "loss_bc": per_net_raw[net_key]["loss_bc"].item(),
+                "lambdas": dict(global_lambdas),
+                "total": diag_val
+            }
+
+        losses_return = {"global": total_loss}
+        raw_return = {"global": global_raw}
 
     training_manager_instance.last_loss_breakdown = {
         "pde_loss": total_pde_tensor.item(),
@@ -265,14 +342,14 @@ def compute_loss(
         "relobralo_lambdas": lambdas_summary,
         "interface_weights": {k: dict(v) for k, v in if_balancer.pair_weights.items()} if if_balancer else {},
         "per_network": per_net_breakdown,
-        "per_net_losses": {k: v.item() for k, v in losses_by_net.items()},
+        "per_net_losses": per_net_losses_log,
         "total": total_loss.item()
     }
 
     if return_raw_components and return_per_network:
-        return total_loss, losses_by_net, per_net_raw
+        return total_loss, losses_return, raw_return
     if return_raw_components:
-        return total_loss, per_net_raw
+        return total_loss, raw_return
     if return_per_network:
-        return total_loss, losses_by_net
+        return total_loss, losses_return
     return total_loss
