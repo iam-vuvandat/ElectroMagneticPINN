@@ -1,5 +1,6 @@
 import torch
 import numpy as np
+from training_engine.resolve_domain_net_key import resolve_domain_net_key
 
 
 class CollocationSampler:
@@ -291,6 +292,159 @@ class CollocationSampler:
                     }
 
         return domains_data
+
+    def refine_collocation_points(self, domains_data):
+        pinn = self.electro_magnetic_pinn
+        if pinn is None:
+            return domains_data, 0
+
+        s_cfg = getattr(pinn, 'sampler_config', None)
+        if not bool(getattr(s_cfg, 'enable_adaptive_refinement', False)):
+            return domains_data, 0
+
+        model = getattr(pinn, 'pinn_architecture_instance', None)
+        pde_evaluator = getattr(pinn, 'maxwell_pde_loss_instance', None)
+        sim_domain = getattr(pinn, 'simulation_domain_engine_instance', None)
+        if model is None or pde_evaluator is None or sim_domain is None:
+            return domains_data, 0
+
+        domains_dict = domains_data.get("domains", {})
+        if not domains_dict:
+            return domains_data, 0
+
+        current_total = sum(
+            int(d["interior_points"].shape[0])
+            for d in domains_dict.values()
+            if d.get("interior_points") is not None
+        )
+        max_total = int(getattr(s_cfg, 'adaptive_max_total_points', 30000))
+        remaining_budget = max_total - current_total
+        if remaining_budget <= 0:
+            return domains_data, 0
+
+        points_per_step = int(getattr(s_cfg, 'adaptive_points_per_step', 500))
+        target_add = min(points_per_step, remaining_budget)
+        if target_add <= 0:
+            return domains_data, 0
+
+        num_candidates = max(int(getattr(s_cfg, 'adaptive_candidate_points', 10000)), target_add * 2)
+        error_exponent = float(getattr(s_cfg, 'adaptive_error_exponent', 1.0))
+
+        x_min, x_max = sim_domain.x_boundaries_tuple
+        y_min, y_max = sim_domain.y_boundaries_tuple
+        if x_max <= x_min or y_max <= y_min:
+            return domains_data, 0
+
+        device = next(model.parameters()).device
+        cand_pts = self._draw_sobol_box(num_candidates, x_min, x_max, y_min, y_max).to(device)
+        phys_props = sim_domain.evaluate_global_physical_properties(cand_pts)
+        mat_id = phys_props["material_classification"].view(-1)
+
+        was_training = model.training
+        model.eval()
+
+        candidate_pts_list = []
+        candidate_scores_list = []
+        candidate_dom_keys = []
+
+        for key, data in domains_dict.items():
+            domain = data["domain_object"]
+            net_key = resolve_domain_net_key(domain, model)
+            mask = (mat_id == float(domain.domain_id))
+            if not mask.any():
+                continue
+
+            sub_pts = cand_pts[mask]
+            if getattr(domain, 'domain_name', '') == 'background':
+                sdf_vals = sim_domain.compute_global_signed_distance_field(sub_pts).view(-1)
+                strict_mask = sdf_vals > 1e-6
+            else:
+                sdf_vals = domain.compute_signed_distance_field(sub_pts).view(-1)
+                strict_mask = sdf_vals < -1e-6
+
+            if not strict_mask.any():
+                continue
+
+            valid_pts = sub_pts[strict_mask].detach().clone().requires_grad_(True)
+            A_z_star = model.forward_network(net_key, valid_pts)
+
+            if hasattr(model, 'nu_networks') and net_key in model.nu_networks:
+                nu_star_net = model.forward_nu_network(net_key, valid_pts)
+            else:
+                nu_star_net = None
+
+            nu_phys = domain.evaluate_reluctivity(valid_pts, is_nonlinear=False).to(device)
+            hx, hy = domain.evaluate_magnetization_vector(valid_pts)
+            hx, hy = hx.to(device), hy.to(device)
+            jz = domain.evaluate_current_density(valid_pts).to(device)
+
+            res_pde = pde_evaluator.compute_linear_pde_residual(
+                xy=valid_pts,
+                A_z_star=A_z_star,
+                nu_phys=nu_phys,
+                J_z=jz,
+                H_cx=hx,
+                H_cy=hy,
+                nu_star_net=nu_star_net,
+                domain=domain
+            )
+            fading_w = pde_evaluator.compute_fading_weight(domain, valid_pts)
+            w_pde = float(getattr(domain.training_config, 'pde_weight', 1.0))
+
+            scores = (
+                torch.abs(res_pde.detach())
+                * torch.sqrt(torch.clamp(fading_w.detach(), min=0.0))
+                * w_pde
+            ).view(-1)
+
+            finite_mask = torch.isfinite(scores)
+            if finite_mask.any():
+                valid_pts_clean = valid_pts.detach()[finite_mask]
+                scores_clean = scores[finite_mask]
+                candidate_pts_list.append(valid_pts_clean)
+                candidate_scores_list.append(scores_clean)
+                candidate_dom_keys.extend([key] * int(scores_clean.shape[0]))
+
+        if was_training:
+            model.train()
+
+        if not candidate_pts_list:
+            return domains_data, 0
+
+        all_cand_pts = torch.cat(candidate_pts_list, dim=0)
+        all_scores = torch.cat(candidate_scores_list, dim=0)
+        total_candidates = int(all_scores.shape[0])
+        actual_add = min(target_add, total_candidates)
+
+        if actual_add <= 0:
+            return domains_data, 0
+
+        score_sum = float(torch.sum(all_scores).item())
+        if error_exponent <= 0.0 or score_sum <= 1e-12:
+            _, selected_indices = torch.topk(all_scores, k=actual_add, largest=True)
+        else:
+            weights = torch.pow(torch.clamp(all_scores, min=1e-12), error_exponent)
+            weight_sum = torch.sum(weights)
+            if not torch.isfinite(weight_sum) or float(weight_sum.item()) <= 0.0:
+                _, selected_indices = torch.topk(all_scores, k=actual_add, largest=True)
+            else:
+                probs = weights / weight_sum
+                selected_indices = torch.multinomial(probs, num_samples=actual_add, replacement=False)
+
+        selected_indices_list = selected_indices.tolist()
+        grouped_new_indices = {}
+        for idx in selected_indices_list:
+            dom_key = candidate_dom_keys[idx]
+            grouped_new_indices.setdefault(dom_key, []).append(idx)
+
+        for dom_key, idx_list in grouped_new_indices.items():
+            idx_tensor = torch.tensor(idx_list, dtype=torch.long, device=device)
+            new_dom_pts = all_cand_pts[idx_tensor].to(device=self.device)
+            old_dom_pts = domains_dict[dom_key]["interior_points"].detach().to(device=self.device)
+            merged_pts = torch.cat([old_dom_pts, new_dom_pts], dim=0).detach().clone().requires_grad_(True)
+            domains_dict[dom_key]["interior_points"] = merged_pts
+
+        return domains_data, actual_add
 
     def get_training_points_count(self, domains_data=None):
         from physics_domain.get_training_points_count import get_training_points_count

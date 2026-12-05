@@ -35,9 +35,13 @@ def train_adam(
     model.train()
     pinn = training_manager_instance.electro_magnetic_pinn
     t_cfg = getattr(pinn, 'training_config', None)
+    s_cfg = getattr(pinn, 'sampler_config', None)
     sim_domain = pinn.simulation_domain_engine_instance
 
     enable_per_network_loss = bool(getattr(training_manager_instance, 'enable_per_network_loss', True))
+    enable_adaptive_refinement = bool(getattr(s_cfg, 'enable_adaptive_refinement', False))
+    adaptive_refinement_interval = max(int(getattr(s_cfg, 'adaptive_refinement_interval', 500)), 1)
+    adaptive_max_total_points = int(getattr(s_cfg, 'adaptive_max_total_points', 30000))
 
     default_lr_begin = float(getattr(t_cfg, 'adam_learning_rate', training_manager_instance.base_learning_rate_adam))
     default_lr_finish = float(getattr(t_cfg, 'adam_eta_min', 1e-6))
@@ -105,6 +109,25 @@ def train_adam(
         if dynamic_resampling and resample_fn and epoch > 0 and epoch % resample_interval == 0:
             domains_data = resample_fn()
             is_resampling_step = True
+
+        if (
+            enable_adaptive_refinement
+            and getattr(pinn, 'collocation_sampler_instance', None) is not None
+            and epoch > 0
+            and epoch % adaptive_refinement_interval == 0
+        ):
+            domains_data, added_pts = pinn.collocation_sampler_instance.refine_collocation_points(domains_data)
+            if added_pts > 0:
+                is_resampling_step = True
+                total_int_pts = sum(
+                    int(d["interior_points"].shape[0])
+                    for d in domains_data.get("domains", {}).values()
+                    if d.get("interior_points") is not None
+                )
+                print(
+                    f"[*] Adaptive Refinement at Epoch {epoch + 1:05d}: "
+                    f"Added {added_pts} high-error points (Interior: {total_int_pts}/{adaptive_max_total_points})."
+                )
 
         use_moo = (
             getattr(training_manager_instance, 'is_moo_active_for_current_stage', None) is not None

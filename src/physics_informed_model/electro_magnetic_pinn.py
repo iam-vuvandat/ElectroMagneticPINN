@@ -23,7 +23,13 @@ class ElectroMagneticPINN:
         self.sampler_config = SimpleNamespace(
             dynamic_resampling=True,
             resample_interval=100,
-            resample_points_before_lbfgs_stage=True
+            resample_points_before_lbfgs_stage=True,
+            enable_adaptive_refinement=False,
+            adaptive_refinement_interval=500,
+            adaptive_candidate_points=10000,
+            adaptive_points_per_step=500,
+            adaptive_max_total_points=30000,
+            adaptive_error_exponent=1.0
         )
         
         self.training_config = SimpleNamespace(
