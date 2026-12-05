@@ -52,7 +52,7 @@ plt.rcParams.update({
 def main():
     output_dir = Path(parent_directory) / "figure_high_precision_simulation_test"
     output_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_name = "toymodel1_relobralo_only"
+    checkpoint_name = "toymodel1_baseline_fixed"
 
     yoke_outline = [[-0.06, -0.03], [0.06, -0.03], [0.06, 0.0], [-0.06, 0.0]]
     magnet_left_outline = [[-0.05, 0.0], [-0.005, 0.0], [-0.005, 0.018], [-0.05, 0.018]]
@@ -113,7 +113,7 @@ def main():
     fem_y_mm = field_record.y
     fem_b_mag = field_record.b_mag
 
-    print("[2/4] PINN MODEL SETUP (RELOBRALO ONLY)")
+    print("[2/4] PINN MODEL SETUP")
     pinn_model = ElectroMagneticPINN()
     sim_domain = pinn_model.simulation_domain_engine_instance
 
@@ -129,7 +129,7 @@ def main():
     sim_domain.boundary.training_config.number_of_boundary_points = 2000
     sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
-    pinn_model.sampler_config.dynamic_resampling = True
+    pinn_model.sampler_config.dynamic_resampling = False
     pinn_model.sampler_config.resample_interval = 50
     pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
 
@@ -142,6 +142,8 @@ def main():
     pinn_model.visualization_config.az_vmax = 0.01
 
     pinn_model.training_config.enable_interface_balancing = False
+    pinn_model.training_config.enable_interface_corner_smoothing = False
+    pinn_model.training_config.enable_pde_boundary_fading = False
 
     pinn_model.training_config.enable_curriculum_weighting = False
     pinn_model.training_config.curriculum_steepness = 15.0
@@ -171,6 +173,8 @@ def main():
     pinn_model.training_config.relobralo_enable_az = True
     pinn_model.training_config.relobralo_enable_ht = True
     pinn_model.training_config.relobralo_enable_bn = True
+
+    pinn_model.training_config.enable_moo = False
 
     pinn_model.training_config.enable_linear_warmup_stage = True
     pinn_model.training_config.enable_nonlinear_adaptation_stage = True
@@ -225,8 +229,13 @@ def main():
     iron_yoke.physics_config.coercive = [0.0, 0.0]
     iron_yoke.physics_config.current = 0.0
     iron_yoke.physics_config.is_nonlinear = True
+    iron_yoke.physics_config.scale_L0 = 0.12
+    iron_yoke.physics_config.scale_H0 = 960000.0
+    iron_yoke.physics_config.scale_nu0 = 795774.715459
 
+    iron_yoke.training_config.enable_pde_boundary_fading = False
     iron_yoke.training_config.pde_fading_beta = 0.0
+    iron_yoke.training_config.enable_interface_corner_smoothing = False
     iron_yoke.training_config.sampling_density_multiplier = 1.0
     iron_yoke.training_config.number_of_interior_points = 3000
     iron_yoke.training_config.number_of_surface_points = 6000
@@ -253,6 +262,12 @@ def main():
         coercive_direction=magnet_left_coercive_dir
     )
     magnet_left.physics_config.is_nonlinear = False
+    magnet_left.physics_config.scale_L0 = 0.12
+    magnet_left.physics_config.scale_H0 = 960000.0
+    magnet_left.physics_config.scale_nu0 = 795774.715459
+    magnet_left.training_config.enable_pde_boundary_fading = False
+    magnet_left.training_config.pde_fading_beta = 0.0
+    magnet_left.training_config.enable_interface_corner_smoothing = False
     magnet_left.training_config.number_of_interior_points = 1000
     magnet_left.training_config.number_of_surface_points = 4000
     magnet_left.network_config.hidden_layers = 4
@@ -270,6 +285,12 @@ def main():
         coercive_direction=magnet_right_coercive_dir
     )
     magnet_right.physics_config.is_nonlinear = False
+    magnet_right.physics_config.scale_L0 = 0.12
+    magnet_right.physics_config.scale_H0 = 960000.0
+    magnet_right.physics_config.scale_nu0 = 795774.715459
+    magnet_right.training_config.enable_pde_boundary_fading = False
+    magnet_right.training_config.pde_fading_beta = 0.0
+    magnet_right.training_config.enable_interface_corner_smoothing = False
     magnet_right.training_config.number_of_interior_points = 1000
     magnet_right.training_config.number_of_surface_points = 4000
     magnet_right.network_config.hidden_layers = 4
@@ -281,7 +302,9 @@ def main():
     magnet_right.build_domain()
 
     bg_training_cfg = SimpleNamespace(
+        enable_pde_boundary_fading=False,
         pde_fading_beta=0.0,
+        enable_interface_corner_smoothing=False,
         sampling_density_multiplier=1.0,
         number_of_interior_points=10000,
         number_of_surface_points=0
@@ -303,7 +326,7 @@ def main():
     pinn_model.update_electromagnetic_pinn()
 
     if re_train_pinn:
-        print("[*] re_train_pinn = True: Training PINN model with ReLoBRaLo...")
+        print("[*] re_train_pinn = True: Training PINN model...")
         pinn_model.execute_training_process()
         print(f"[*] Saving PINN checkpoint: '{checkpoint_name}'...")
         pinn_model.save_checkpoint(checkpoint_name)
@@ -389,7 +412,7 @@ def main():
     cbar2.set_label("Normalized Error (%)")
 
     plt.tight_layout()
-    save_fig_path = output_dir / "fem_vs_pinn_bmap_comparison_relobralo_only.png"
+    save_fig_path = output_dir / "fem_vs_pinn_bmap_comparison_baseline_fixed.png"
     plt.savefig(save_fig_path, dpi=300)
     print(f"[*] Saved comparison plot to: {save_fig_path}")
 
