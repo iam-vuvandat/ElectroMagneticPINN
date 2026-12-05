@@ -129,9 +129,15 @@ def main():
     sim_domain.boundary.training_config.number_of_boundary_points = 2000
     sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
-    pinn_model.sampler_config.dynamic_resampling = False
+    pinn_model.sampler_config.dynamic_resampling = True
     pinn_model.sampler_config.resample_interval = 50
     pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
+    pinn_model.sampler_config.enable_adaptive_refinement = True
+    pinn_model.sampler_config.adaptive_refinement_interval = 500
+    pinn_model.sampler_config.adaptive_candidate_points = 10000
+    pinn_model.sampler_config.adaptive_points_per_step = 500
+    pinn_model.sampler_config.adaptive_max_total_points = 30000
+    pinn_model.sampler_config.adaptive_error_exponent = 1.0
 
     pinn_model.visualization_config.active = True
     pinn_model.visualization_config.display_colab_frames = True
@@ -141,6 +147,7 @@ def main():
     pinn_model.visualization_config.az_vmin = -0.02
     pinn_model.visualization_config.az_vmax = 0.01
 
+    pinn_model.training_config.enable_per_network_loss = True
     pinn_model.training_config.enable_interface_balancing = False
     pinn_model.training_config.enable_interface_corner_smoothing = False
     pinn_model.training_config.enable_pde_boundary_fading = False
@@ -174,7 +181,10 @@ def main():
     pinn_model.training_config.relobralo_enable_ht = True
     pinn_model.training_config.relobralo_enable_bn = True
 
-    pinn_model.training_config.enable_moo = False
+    pinn_model.training_config.enable_moo = True
+    pinn_model.training_config.moo_method = "config"
+    pinn_model.training_config.moo_apply_to_warmup = True
+    pinn_model.training_config.moo_apply_to_fpi = True
 
     pinn_model.training_config.enable_linear_warmup_stage = True
     pinn_model.training_config.enable_nonlinear_adaptation_stage = True
