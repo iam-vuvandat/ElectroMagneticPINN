@@ -66,6 +66,15 @@ sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 pinn_model.sampler_config.dynamic_resampling = True
 pinn_model.sampler_config.resample_interval = 500
 pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
+pinn_model.sampler_config.enable_budget_incremental_sampling = True
+pinn_model.sampler_config.total_point_budget = 30000
+pinn_model.sampler_config.initial_budget_ratio = 0.4
+pinn_model.sampler_config.incremental_start_epoch = 2000
+pinn_model.sampler_config.incremental_interval = 200
+pinn_model.sampler_config.incremental_step_points = 1000
+pinn_model.sampler_config.rad_gamma = 1.0
+pinn_model.sampler_config.rad_floor_constant = 0.5
+pinn_model.sampler_config.adaptive_candidate_multiplier = 4
 
 pinn_model.visualization_config.active = True
 pinn_model.visualization_config.display_colab_frames = True

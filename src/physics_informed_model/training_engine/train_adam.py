@@ -17,6 +17,14 @@ def train_adam(
     model.train()
     pinn = training_manager_instance.electro_magnetic_pinn
     t_cfg = getattr(pinn, 'training_config', None)
+    s_cfg = getattr(pinn, 'sampler_config', None)
+    sampler = getattr(pinn, 'collocation_sampler_instance', None)
+
+    budget_mode = bool(getattr(s_cfg, 'enable_budget_incremental_sampling', False)) and sampler is not None
+    inc_start_p = int(getattr(s_cfg, 'incremental_start_epoch', 2000))
+    inc_interval_n = max(int(getattr(s_cfg, 'incremental_interval', 200)), 1)
+    inc_step_m = int(getattr(s_cfg, 'incremental_step_points', 1000))
+    total_budget_q = int(getattr(s_cfg, 'total_point_budget', 30000))
 
     default_lr_begin = float(getattr(t_cfg, 'adam_learning_rate', training_manager_instance.base_learning_rate_adam))
     default_lr_finish = float(getattr(t_cfg, 'adam_eta_min', 1e-6))
@@ -63,8 +71,26 @@ def train_adam(
     for epoch in range(epochs):
         epoch_start_time = time.perf_counter()
         training_manager_instance.global_step += 1
+        current_global_ep = training_manager_instance.global_step - 1
         is_resampling_step = False
-        if dynamic_resampling and resample_fn and epoch > 0 and epoch % resample_interval == 0:
+
+        if budget_mode:
+            if current_global_ep < inc_start_p:
+                if dynamic_resampling and current_global_ep > 0 and current_global_ep % resample_interval == 0:
+                    domains_data = sampler.refresh_base_points()
+                    is_resampling_step = True
+            else:
+                if (current_global_ep - inc_start_p) % inc_interval_n == 0:
+                    active_before = sampler.get_active_total_points()
+                    if active_before < total_budget_q:
+                        domains_data = sampler.incremental_rad_step(step_points=inc_step_m)
+                        active_after = sampler.get_active_total_points()
+                        is_resampling_step = True
+                        print(
+                            f"[RAD Budget Step @ Epoch {current_global_ep}] "
+                            f"Added +{active_after - active_before} pts -> Active: {active_after}/{total_budget_q}"
+                        )
+        elif dynamic_resampling and resample_fn and epoch > 0 and epoch % resample_interval == 0:
             domains_data = resample_fn()
             is_resampling_step = True
 

@@ -1,0 +1,175 @@
+KẾ HOẠCH TRIỂN KHAI THUẬT TOÁN LẤY MẪU THÍCH NGHI TĂNG DẦN THEO QUỸ ĐIỂM
+
+(Hybrid RAD Budget-Incremental Sampling cho ElectroMagneticPINN / XPINN)
+
+================================================================================
+
+
+
+1. MỤC TIÊU KỸ THUẬT
+
+--------------------------------------------------------------------------------
+
+- Kiểm soát chặt chẽ tổng tài nguyên tính toán bằng một quỹ điểm cố định (Q_total, 
+
+  ví dụ: 30,000 điểm) cho toàn bộ mô hình (bao gồm điểm trong miền, mặt phân cách 
+
+  và biên ngoài).
+
+- Khởi tạo ban đầu với tỷ lệ điểm vừa phải (Q_init = r_init * Q_total) và chờ 
+
+  qua giai đoạn định hình khung nghiệm (P epoch) để tránh dồn điểm sai lệch do 
+
+  nhiễu khởi tạo ngẫu nhiên.
+
+- Từ mốc epoch >= P, sau mỗi chu kỳ N epoch, tự động phân bổ thêm M điểm vào các 
+
+  vùng có phần dư vật lý (residual/loss) cao nhằm triệt tiêu nhiễu mật độ từ thông 
+
+  |B| ở biên nền và khe hở không khí mà không gây tràn VRAM hay học vẹt.
+
+
+
+
+
+2. CÁC THAM SỐ CẤU HÌNH BỔ SUNG (SAMPLER_CONFIG)
+
+--------------------------------------------------------------------------------
+
+Bổ sung các thuộc tính sau vào cấu hình bộ lấy mẫu (pinn_model.sampler_config):
+
+- enable_budget_incremental_sampling (bool): Bật/tắt chế độ quỹ điểm tăng dần.
+
+- total_point_budget (int): Tổng trần số điểm tối đa toàn hệ thống (Q_total = 30000).
+
+- initial_budget_ratio (float): Tỷ lệ quỹ dùng để rải đều ban đầu (r_init = 0.4).
+
+- incremental_start_epoch (int): Ngưỡng epoch bắt đầu kích hoạt bổ sung điểm (P).
+
+- incremental_interval (int): Chu kỳ số epoch thực hiện một lần thêm điểm (N).
+
+- incremental_step_points (int): Số điểm trích từ quỹ dự trữ mỗi lần (M).
+
+- rad_gamma (float): Số mũ điều chỉnh độ tập trung vào đỉnh phần dư (mặc định 1.0).
+
+- rad_floor_constant (float): Hằng số nền c > 0 chống bẫy kỳ dị tại 12 góc nhọn 
+
+  của lõi thép và cuộn dây (mặc định 0.5).
+
+- adaptive_candidate_multiplier (int): Hệ số nhân tạo tập ứng viên dò lỗi (4 - 5x).
+
+
+
+
+
+3. LỘ TRÌNH CAN THIỆP MÃ NGUỒN (4 GIAI ĐOẠN)
+
+--------------------------------------------------------------------------------
+
+
+
+Giai đoạn 1: Mở rộng lớp cấu hình bộ lấy mẫu (SamplerConfig)
+
+- Khai báo đầy đủ 9 tham số trên kèm kiểm tra tính hợp lệ (0 < r_init <= 1, 
+
+  P >= 0, N > 0, M > 0).
+
+- Thiết lập cơ chế phân bổ tỷ trọng quỹ điểm giữa các nhóm: background, iron_bar, 
+
+  coils (left/right) và boundary (nếu dùng soft_loss) dựa trên diện tích/chu vi 
+
+  hoặc tỷ trọng do người dùng chỉ định.
+
+
+
+Giai đoạn 2: Xây dựng bộ đệm bộ nhớ tĩnh & Bộ đánh giá phần dư (Sampler Engine)
+
+- Cấp phát trước (pre-allocate) tensor tọa độ trên GPU với kích thước tối đa 
+
+  tương ứng Q_total và quản lý qua biến con trỏ current_active_points để tránh 
+
+  phân mảnh VRAM do nối tensor (torch.cat) nhiều lần.
+
+- Xây dựng hàm evaluate_candidate_residuals():
+
+  + Sinh tập điểm ứng viên dày đặc (M_k * candidate_multiplier) trên từng miền.
+
+  + Tính độ lớn phần dư cục bộ |r(x)| cho từng loại điểm:
+
+    * Điểm trong miền (interior): |div(nu* * grad(Az*)) + Jz*|
+
+    * Điểm mặt phân cách (surface): w_A*|dAz*| + w_Bn*|dBn*| + w_Ht*|dHt*|
+
+    * Điểm biên ngoài (boundary): |Az* - Az_bc*|
+
+  + Giải phóng ngay đồ thị đạo hàm tạm sau khi tính xong |r(x)|.
+
+- Xây dựng hàm sample_incremental_rad_points():
+
+  + Tính xác suất chọn: P_i ~ (|r_i|^gamma / mean(|r|^gamma)) + c.
+
+  + Rút M_k điểm không hoàn lại bằng torch.multinomial() và ghi vào vùng nhớ 
+
+    trống kế tiếp của bộ đệm hoạt động.
+
+
+
+Giai đoạn 3: Tích hợp vào vòng lặp huấn luyện (Training Engine)
+
+- Giai đoạn khởi động (0 <= epoch < P): Huấn luyện trên tập Q_init điểm rải 
+
+  đều; giữ nguyên cơ chế tái lấy mẫu đều định kỳ (nếu bật) để ngăn học vẹt 
+
+  trên mạng Fourier Features.
+
+- Giai đoạn tăng dần (epoch >= P và (epoch - P) % N == 0):
+
+  + Kiểm tra nếu current_active_points < Q_total:
+
+    * Tính gói điểm thực tế: step_M = min(M, Q_total - current_active_points).
+
+    * Phân chia step_M theo tỷ trọng loss hiện tại của từng miền (ưu tiên miền 
+
+      đang có phần dư cao nhất).
+
+    * Gọi hàm rút mẫu RAD và cập nhật bộ đếm điểm hiển thị.
+
+- Giai đoạn hội tụ sâu (current_active_points == Q_total): Khóa tập điểm tối đa 
+
+  và tiếp tục tối ưu cho đến hết số epoch Adam.
+
+
+
+Giai đoạn 4: Cập nhật script chạy thử nghiệm (dual_coil_iron_bar_test)
+
+- Kích hoạt cờ enable_budget_incremental_sampling = True.
+
+- Cấu hình bộ tham số thử nghiệm chuẩn: Q_total = 30000, r_init = 0.4 (12000 điểm 
+
+  khởi tạo), P = 2000, N = 200, M = 1000.
+
+- Bổ sung hiển thị phân bố điểm mới được bơm thêm lên biểu đồ Collocation point 
+
+  để kiểm chứng trực quan sự tập trung điểm vào vùng biên nền và khe hở từ.
+
+
+
+
+
+4. TIÊU CHÍ KIỂM THỬ & NGHIỆM THU
+
+--------------------------------------------------------------------------------
+
+1. Tính bảo toàn quỹ điểm: Tổng số điểm hoạt động ở cuối quá trình huấn luyện 
+
+   phải bằng chính xác Q_total (30,000 điểm), không vượt trần.
+
+2. Tính ổn định bộ nhớ & tốc độ: Thời gian mỗi epoch không tăng đột biến và 
+
+   không phát sinh lỗi CUDA Out-Of-Memory khi bơm điểm.
+
+3. Chất lượng vật lý: Biểu đồ |B| map ở bước cuối (Step 10000) sạch nhiễu gợn 
+
+   sóng tại biên background; PDE residual map giảm đồng đều ở cả vùng không khí 
+
+   ngoại vi lẫn khe hở giữa lõi thép và hai cuộn dây.
