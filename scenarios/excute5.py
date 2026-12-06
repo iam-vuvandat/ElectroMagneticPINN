@@ -47,22 +47,23 @@ coil_left_inner_outline = [[-0.0265, -0.025], [-0.0205, -0.025], [-0.0205, 0.025
 
 core_material_name = "steel_1008"
 coil_material_name = "copper"
+inner_air_material_name = "air"
 coil_total_current = 600.0
 
 print("[1/4] PINN MODEL & SINGLE-COIL WITH CLOSED SQUARE IRON CORE GEOMETRY SETUP")
 pinn_model = ElectroMagneticPINN()
 sim_domain = pinn_model.simulation_domain_engine_instance
 
-sim_domain.physics_config.scale_L0 = 0.08
+sim_domain.physics_config.scale_L0 = 0.12
 sim_domain.physics_config.scale_H0 = 80000.0
 sim_domain.physics_config.scale_nu0 = 795774.715459
 sim_domain.physics_config.allow_overlapping_domains = False
-sim_domain.x_boundaries_tuple = (-0.08, 0.08)
-sim_domain.y_boundaries_tuple = (-0.08, 0.08)
+sim_domain.x_boundaries_tuple = (-0.12, 0.12)
+sim_domain.y_boundaries_tuple = (-0.12, 0.12)
 
 sim_domain.boundary.physics_config.enforce_method = "soft_loss"
 sim_domain.boundary.physics_config.potential_value = 0.0
-sim_domain.boundary.training_config.number_of_boundary_points = 1000
+sim_domain.boundary.training_config.number_of_boundary_points = 1500
 sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
 pinn_model.sampler_config.dynamic_resampling = True
@@ -188,6 +189,30 @@ iron_core.nu_network_config.fourier_mapping_size = 128
 iron_core.build_domain()
 print(f"[*] iron_core section area: {iron_core.section_area:.6e} m^2")
 
+inner_air_hole = sim_domain.create_material_domain(
+    domain_name="inner_air_hole",
+    material_name=inner_air_material_name,
+    outline=iron_core_hole_outline
+)
+inner_air_hole.add_hole(coil_left_inner_outline)
+inner_air_hole.physics_config.coercive = [0.0, 0.0]
+inner_air_hole.physics_config.current = 0.0
+inner_air_hole.physics_config.is_nonlinear = False
+
+inner_air_hole.training_config.pde_fading_beta = 0.0
+inner_air_hole.training_config.sampling_density_multiplier = 1.0
+inner_air_hole.training_config.number_of_interior_points = 1500
+inner_air_hole.training_config.number_of_surface_points = 2500
+
+inner_air_hole.network_config.hidden_layers = 4
+inner_air_hole.network_config.hidden_neurons = 64
+inner_air_hole.network_config.activation_function = nn.Tanh()
+inner_air_hole.network_config.fourier_features = True
+inner_air_hole.network_config.fourier_sigma = 1.2
+inner_air_hole.network_config.fourier_mapping_size = 128
+inner_air_hole.build_domain()
+print(f"[*] inner_air_hole section area: {inner_air_hole.section_area:.6e} m^2")
+
 coil_specs = [
     ("coil_left_outer", coil_left_outer_outline, coil_total_current),
     ("coil_left_inner", coil_left_inner_outline, -coil_total_current),
@@ -220,7 +245,7 @@ for c_name, c_outline, c_current in coil_specs:
 bg_training_cfg = SimpleNamespace(
     pde_fading_beta=0.0,
     sampling_density_multiplier=1.0,
-    number_of_interior_points=5000,
+    number_of_interior_points=9000,
     number_of_surface_points=0
 )
 bg_network_cfg = SimpleNamespace(
