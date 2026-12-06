@@ -112,7 +112,7 @@ class CollocationSampler:
                 t_unique.sort()
                 for idx in range(len(t_unique) - 1):
                     t0, t1 = t_unique[idx], t_unique[idx + 1]
-                    if t1 - t0 > 1e-4:
+                    if (t1 - t0) * np.sqrt(seg_len_sq) > 1e-7:
                         sub_starts.append(s_pt + t0 * vec)
                         sub_ends.append(s_pt + t1 * vec)
 
@@ -241,10 +241,14 @@ class CollocationSampler:
             return torch.empty((0, 2), dtype=torch.float32, device=self.device)
 
         if override_count is not None:
+            if int(override_count) <= 0:
+                return torch.empty((0, 2), dtype=torch.float32, device=self.device)
             orig_count = boundary_obj.training_config.number_of_boundary_points
-            boundary_obj.training_config.number_of_boundary_points = int(override_count)
-            pts = boundary_obj.sample_boundary_points(device=self.device)
-            boundary_obj.training_config.number_of_boundary_points = orig_count
+            try:
+                boundary_obj.training_config.number_of_boundary_points = int(override_count)
+                pts = boundary_obj.sample_boundary_points(device=self.device)
+            finally:
+                boundary_obj.training_config.number_of_boundary_points = orig_count
             return pts
 
         return boundary_obj.sample_boundary_points(device=self.device)
@@ -328,11 +332,16 @@ class CollocationSampler:
             key = 'background' if d_name == 'background' else f'domain_{domain.domain_id}'
             mult = float(getattr(domain.training_config, 'sampling_density_multiplier', 1.0))
             base_int = max(0.0, float(domain.training_config.number_of_interior_points) * mult)
-            base_surf = 0.0 if d_name == 'background' else max(0.0, float(domain.training_config.number_of_surface_points) * mult)
+            has_outer_surf = False
+            if d_name != 'background':
+                test_outer = self.sample_domain_outer_surface_points(domain, 4, jitter=False)
+                has_outer_surf = test_outer.shape[0] > 0
+
+            base_surf = max(0.0, float(domain.training_config.number_of_surface_points) * mult) if has_outer_surf else 0.0
 
             if d_name in custom_weights:
                 w_dom = float(custom_weights[d_name])
-                if d_name == 'background':
+                if not has_outer_surf:
                     w_int, w_surf = w_dom, 0.0
                 else:
                     ratio_s = base_surf / max(base_int + base_surf, 1e-6) if (base_int + base_surf) > 0 else 0.6
@@ -342,7 +351,7 @@ class CollocationSampler:
                 w_int, w_surf = base_int, base_surf
 
             slots.append(("dom_int", key, domain, w_int))
-            if d_name != 'background':
+            if has_outer_surf:
                 slots.append(("dom_surf", key, domain, w_surf))
 
         for i in range(len(mat_domains)):
@@ -393,52 +402,64 @@ class CollocationSampler:
                         "surface_buffer": torch.empty((0, 2), dtype=torch.float32, device=self.device)
                     }
                 buf = torch.zeros((max_c, 2), dtype=torch.float32, device=self.device)
+                actual_init = 0
                 if init_c > 0:
                     if getattr(obj, 'domain_name', '') == 'background':
                         init_pts = self.sample_background_interior_points(simulation_domain_object, init_c)
                     else:
                         init_pts = self.sample_domain_interior_points(obj, bb, init_c)
-                    buf[:init_c] = init_pts.detach()
+                    actual_init = min(init_c, init_pts.shape[0])
+                    if actual_init > 0:
+                        buf[:actual_init] = init_pts[:actual_init].detach()
                 state["domains"][slot_key]["max_interior"] = max_c
-                state["domains"][slot_key]["initial_interior"] = init_c
-                state["domains"][slot_key]["active_interior"] = init_c
+                state["domains"][slot_key]["initial_interior"] = actual_init
+                state["domains"][slot_key]["active_interior"] = actual_init
                 state["domains"][slot_key]["interior_buffer"] = buf
 
             elif slot_type == "dom_surf":
                 buf = torch.zeros((max_c, 2), dtype=torch.float32, device=self.device)
+                actual_init = 0
                 if init_c > 0:
                     init_pts = self.sample_domain_outer_surface_points(obj, init_c, jitter=False)
-                    buf[:init_c] = init_pts.detach()
-                state["domains"][slot_key]["max_surface"] = max_c
-                state["domains"][slot_key]["initial_surface"] = init_c
-                state["domains"][slot_key]["active_surface"] = init_c
+                    actual_init = min(init_c, init_pts.shape[0])
+                    if actual_init > 0:
+                        buf[:actual_init] = init_pts[:actual_init].detach()
+                state["domains"][slot_key]["max_surface"] = max_c if actual_init > 0 or init_c == 0 else 0
+                state["domains"][slot_key]["initial_surface"] = actual_init
+                state["domains"][slot_key]["active_surface"] = actual_init
                 state["domains"][slot_key]["surface_buffer"] = buf
 
             elif slot_type == "shared":
                 dom_a, dom_b = obj
                 buf = torch.zeros((max_c, 2), dtype=torch.float32, device=self.device)
+                actual_init = 0
                 if init_c > 0:
                     init_pts = self.sample_shared_interface_points(dom_a, dom_b, init_c, jitter=False)
-                    buf[:init_c] = init_pts.detach()
+                    actual_init = min(init_c, init_pts.shape[0])
+                    if actual_init > 0:
+                        buf[:actual_init] = init_pts[:actual_init].detach()
                 state["shared_interfaces"][slot_key] = {
                     "domain_a": dom_a,
                     "domain_b": dom_b,
                     "key_a": f"domain_{dom_a.domain_id}",
                     "key_b": f"domain_{dom_b.domain_id}",
                     "max": max_c,
-                    "initial": init_c,
-                    "active": init_c,
+                    "initial": actual_init,
+                    "active": actual_init,
                     "buffer": buf
                 }
 
             elif slot_type == "boundary":
                 buf = torch.zeros((max_c, 2), dtype=torch.float32, device=self.device)
+                actual_init = 0
                 if init_c > 0:
                     init_pts = self.sample_outer_boundary_points(simulation_domain_object, override_count=init_c)
-                    buf[:init_c] = init_pts.detach()
+                    actual_init = min(init_c, init_pts.shape[0])
+                    if actual_init > 0:
+                        buf[:actual_init] = init_pts[:actual_init].detach()
                 state["boundary"]["max"] = max_c
-                state["boundary"]["initial"] = init_c
-                state["boundary"]["active"] = init_c
+                state["boundary"]["initial"] = actual_init
+                state["boundary"]["active"] = actual_init
                 state["boundary"]["buffer"] = buf
 
         self._budget_state = state
@@ -455,29 +476,37 @@ class CollocationSampler:
 
         for key, entry in state["domains"].items():
             dom = entry["domain_object"]
-            n_int = entry["active_interior"]
-            if n_int > 0:
+            n_base_int = entry["initial_interior"]
+            if n_base_int > 0:
                 if getattr(dom, 'domain_name', '') == 'background':
-                    pts = self.sample_background_interior_points(simulation_domain_object, n_int)
+                    pts = self.sample_background_interior_points(simulation_domain_object, n_base_int)
                 else:
-                    pts = self.sample_domain_interior_points(dom, bb, n_int)
-                entry["interior_buffer"][:n_int] = pts.detach()
+                    pts = self.sample_domain_interior_points(dom, bb, n_base_int)
+                actual_n = min(n_base_int, pts.shape[0])
+                if actual_n > 0:
+                    entry["interior_buffer"][:actual_n] = pts[:actual_n].detach()
 
-            n_surf = entry["active_surface"]
-            if n_surf > 0:
-                s_pts = self.sample_domain_outer_surface_points(dom, n_surf, jitter=True)
-                entry["surface_buffer"][:n_surf] = s_pts.detach()
+            n_base_surf = entry["initial_surface"]
+            if n_base_surf > 0:
+                s_pts = self.sample_domain_outer_surface_points(dom, n_base_surf, jitter=True)
+                actual_n = min(n_base_surf, s_pts.shape[0])
+                if actual_n > 0:
+                    entry["surface_buffer"][:actual_n] = s_pts[:actual_n].detach()
 
         for pair_key, p_entry in state["shared_interfaces"].items():
-            n_if = p_entry["active"]
-            if n_if > 0:
-                if_pts = self.sample_shared_interface_points(p_entry["domain_a"], p_entry["domain_b"], n_if, jitter=True)
-                p_entry["buffer"][:n_if] = if_pts.detach()
+            n_base_if = p_entry["initial"]
+            if n_base_if > 0:
+                if_pts = self.sample_shared_interface_points(p_entry["domain_a"], p_entry["domain_b"], n_base_if, jitter=True)
+                actual_n = min(n_base_if, if_pts.shape[0])
+                if actual_n > 0:
+                    p_entry["buffer"][:actual_n] = if_pts[:actual_n].detach()
 
-        n_bc = state["boundary"]["active"]
-        if n_bc > 0:
-            bc_pts = self.sample_outer_boundary_points(simulation_domain_object, override_count=n_bc)
-            state["boundary"]["buffer"][:n_bc] = bc_pts.detach()
+        n_base_bc = state["boundary"]["initial"]
+        if n_base_bc > 0:
+            bc_pts = self.sample_outer_boundary_points(simulation_domain_object, override_count=n_base_bc)
+            actual_n = min(n_base_bc, bc_pts.shape[0])
+            if actual_n > 0:
+                state["boundary"]["buffer"][:actual_n] = bc_pts[:actual_n].detach()
 
         return self._build_domains_view_from_budget()
 
@@ -500,6 +529,24 @@ class CollocationSampler:
         chosen_idx = torch.multinomial(probs, num_samples=num_select, replacement=False)
         return candidate_pts[chosen_idx].detach()
 
+    def _get_interface_weights(self):
+        pinn = self.electro_magnetic_pinn
+        w_cfg = getattr(pinn, 'loss_weights_config', None)
+        w_az = float(getattr(w_cfg, 'interface_potential_weight', 1.0)) if w_cfg else 1.0
+        w_bn = float(getattr(w_cfg, 'interface_bn_weight', 1.0)) if w_cfg else 1.0
+        w_ht = float(getattr(w_cfg, 'interface_ht_weight', 1.0)) if w_cfg else 1.0
+        return w_az, w_bn, w_ht
+
+    def _apply_pde_fading(self, dom, pts, res_abs):
+        pinn = self.electro_magnetic_pinn
+        pde_eval = pinn.maxwell_pde_loss_instance
+        t_cfg = getattr(pinn, 'training_config', None)
+        beta = float(getattr(t_cfg, 'pde_fading_beta', 0.0)) if t_cfg else 0.0
+        if beta > 0.0 and hasattr(pde_eval, 'compute_boundary_fading_weights'):
+            fw = pde_eval.compute_boundary_fading_weights(dom, pts, beta=beta).view(-1)
+            return res_abs.view(-1) * torch.sqrt(torch.clamp(fw, min=0.0))
+        return res_abs.view(-1)
+
     def incremental_rad_step(self, step_points=None):
         if self._budget_state is None:
             return None
@@ -520,6 +567,7 @@ class CollocationSampler:
         gamma = float(getattr(s_cfg, 'rad_gamma', 1.0))
         floor_c = float(getattr(s_cfg, 'rad_floor_constant', 0.5))
         cand_mult = max(int(getattr(s_cfg, 'adaptive_candidate_multiplier', 4)), 2)
+        w_az, w_bn, w_ht = self._get_interface_weights()
 
         pinn = self.electro_magnetic_pinn
         model = pinn.pinn_architecture_instance
@@ -573,29 +621,38 @@ class CollocationSampler:
                 hx, hy = dom.evaluate_magnetization_vector(probe_pts)
                 jz = dom.evaluate_current_density(probe_pts).to(self.device)
                 res = pde_eval.compute_linear_pde_residual(probe_pts, Az_s, nu_p, jz, hx.to(self.device), hy.to(self.device), nu_star_net=nu_s_net)
-                mean_r = float(torch.mean(torch.abs(res)).detach().item())
-                del res, Az_s, probe_pts
+                res_w = self._apply_pde_fading(dom, probe_pts.detach(), torch.abs(res.detach()))
+                mean_r = float(torch.mean(res_w).item()) if res_w.numel() > 0 else 1e-8
+                del res, res_w, Az_s, probe_pts
                 slot_mean_res.append(max(mean_r, 1e-8) * rem_cap)
 
             elif slot_type == "dom_surf":
                 entry = state["domains"][slot_key]
                 dom = entry["domain_object"]
                 net_key = resolve_domain_net_key(dom, model)
-                probe_pts = self.sample_domain_outer_surface_points(dom, probe_n, jitter=True).detach().requires_grad_(True)
+                probe_pts = self.sample_domain_outer_surface_points(dom, probe_n, jitter=True)
+                if probe_pts.shape[0] == 0:
+                    slot_mean_res.append(0.0)
+                    continue
+                probe_pts = probe_pts.detach().requires_grad_(True)
                 e_az, e_bn, e_ht = if_eval.compute_pointwise_pair_components(net_key, dom, 'background', bg_domain, probe_pts)
-                tot_r = torch.sqrt(torch.clamp(e_az + e_bn + e_ht, min=0.0))
-                mean_r = float(torch.mean(tot_r).detach().item()) if tot_r.numel() > 0 else 1e-6
+                tot_r = torch.sqrt(torch.clamp((w_az * e_az + w_bn * e_bn + w_ht * e_ht).detach(), min=0.0))
+                mean_r = float(torch.mean(tot_r).item()) if tot_r.numel() > 0 else 1e-6
                 del e_az, e_bn, e_ht, tot_r, probe_pts
                 slot_mean_res.append(max(mean_r, 1e-8) * rem_cap)
 
             elif slot_type == "shared":
                 p_entry = state["shared_interfaces"][slot_key]
-                probe_pts = self.sample_shared_interface_points(p_entry["domain_a"], p_entry["domain_b"], probe_n, jitter=True).detach().requires_grad_(True)
+                probe_pts = self.sample_shared_interface_points(p_entry["domain_a"], p_entry["domain_b"], probe_n, jitter=True)
+                if probe_pts.shape[0] == 0:
+                    slot_mean_res.append(0.0)
+                    continue
+                probe_pts = probe_pts.detach().requires_grad_(True)
                 e_az, e_bn, e_ht = if_eval.compute_pointwise_pair_components(
                     p_entry["key_a"], p_entry["domain_a"], p_entry["key_b"], p_entry["domain_b"], probe_pts
                 )
-                tot_r = torch.sqrt(torch.clamp(e_az + e_bn + e_ht, min=0.0))
-                mean_r = float(torch.mean(tot_r).detach().item()) if tot_r.numel() > 0 else 1e-6
+                tot_r = torch.sqrt(torch.clamp((w_az * e_az + w_bn * e_bn + w_ht * e_ht).detach(), min=0.0))
+                mean_r = float(torch.mean(tot_r).item()) if tot_r.numel() > 0 else 1e-6
                 del e_az, e_bn, e_ht, tot_r, probe_pts
                 slot_mean_res.append(max(mean_r, 1e-8) * rem_cap)
 
@@ -603,6 +660,9 @@ class CollocationSampler:
                 boundary_obj = sim_domain.boundary
                 pot_val_star = float(getattr(boundary_obj.physics_config, 'potential_value', 0.0)) / max(sim_domain.A0, 1e-12)
                 probe_pts = self.sample_outer_boundary_points(sim_domain, override_count=probe_n)
+                if probe_pts.shape[0] == 0:
+                    slot_mean_res.append(0.0)
+                    continue
                 with torch.no_grad():
                     Az_bc = model.forward_network('background', probe_pts)
                     mean_r = float(torch.mean(torch.abs(Az_bc - pot_val_star)).item())
@@ -645,55 +705,71 @@ class CollocationSampler:
                 hx, hy = dom.evaluate_magnetization_vector(cand_pts)
                 jz = dom.evaluate_current_density(cand_pts).to(self.device)
                 res = pde_eval.compute_linear_pde_residual(cand_pts, Az_s, nu_p, jz, hx.to(self.device), hy.to(self.device), nu_star_net=nu_s_net)
-                res_mag = torch.abs(res.detach())
                 cand_det = cand_pts.detach()
+                res_mag = self._apply_pde_fading(dom, cand_det, torch.abs(res.detach()))
                 del res, Az_s, cand_pts
                 selected = self._multinomial_rad_select(cand_det, res_mag, k_add, gamma=gamma, floor_c=floor_c)
-                act = entry["active_interior"]
-                entry["interior_buffer"][act : act + k_add] = selected
-                entry["active_interior"] = act + k_add
+                n_sel = selected.shape[0]
+                if n_sel > 0:
+                    act = entry["active_interior"]
+                    entry["interior_buffer"][act : act + n_sel] = selected
+                    entry["active_interior"] = act + n_sel
 
             elif slot_type == "dom_surf":
                 entry = state["domains"][slot_key]
                 dom = entry["domain_object"]
                 net_key = resolve_domain_net_key(dom, model)
-                cand_pts = self.sample_domain_outer_surface_points(dom, n_cand, jitter=True).detach().requires_grad_(True)
+                cand_pts = self.sample_domain_outer_surface_points(dom, n_cand, jitter=True)
+                if cand_pts.shape[0] == 0:
+                    continue
+                cand_pts = cand_pts.detach().requires_grad_(True)
                 e_az, e_bn, e_ht = if_eval.compute_pointwise_pair_components(net_key, dom, 'background', bg_domain, cand_pts)
-                res_mag = torch.sqrt(torch.clamp((e_az + e_bn + e_ht).detach(), min=0.0))
+                res_mag = torch.sqrt(torch.clamp((w_az * e_az + w_bn * e_bn + w_ht * e_ht).detach(), min=0.0))
                 cand_det = cand_pts.detach()
                 del e_az, e_bn, e_ht, cand_pts
                 selected = self._multinomial_rad_select(cand_det, res_mag, k_add, gamma=gamma, floor_c=floor_c)
-                act = entry["active_surface"]
-                entry["surface_buffer"][act : act + k_add] = selected
-                entry["active_surface"] = act + k_add
+                n_sel = selected.shape[0]
+                if n_sel > 0:
+                    act = entry["active_surface"]
+                    entry["surface_buffer"][act : act + n_sel] = selected
+                    entry["active_surface"] = act + n_sel
 
             elif slot_type == "shared":
                 p_entry = state["shared_interfaces"][slot_key]
-                cand_pts = self.sample_shared_interface_points(p_entry["domain_a"], p_entry["domain_b"], n_cand, jitter=True).detach().requires_grad_(True)
+                cand_pts = self.sample_shared_interface_points(p_entry["domain_a"], p_entry["domain_b"], n_cand, jitter=True)
+                if cand_pts.shape[0] == 0:
+                    continue
+                cand_pts = cand_pts.detach().requires_grad_(True)
                 e_az, e_bn, e_ht = if_eval.compute_pointwise_pair_components(
                     p_entry["key_a"], p_entry["domain_a"], p_entry["key_b"], p_entry["domain_b"], cand_pts
                 )
-                res_mag = torch.sqrt(torch.clamp((e_az + e_bn + e_ht).detach(), min=0.0))
+                res_mag = torch.sqrt(torch.clamp((w_az * e_az + w_bn * e_bn + w_ht * e_ht).detach(), min=0.0))
                 cand_det = cand_pts.detach()
                 del e_az, e_bn, e_ht, cand_pts
                 selected = self._multinomial_rad_select(cand_det, res_mag, k_add, gamma=gamma, floor_c=floor_c)
-                act = p_entry["active"]
-                p_entry["buffer"][act : act + k_add] = selected
-                p_entry["active"] = act + k_add
+                n_sel = selected.shape[0]
+                if n_sel > 0:
+                    act = p_entry["active"]
+                    p_entry["buffer"][act : act + n_sel] = selected
+                    p_entry["active"] = act + n_sel
 
             elif slot_type == "boundary":
                 boundary_obj = sim_domain.boundary
                 pot_val_star = float(getattr(boundary_obj.physics_config, 'potential_value', 0.0)) / max(sim_domain.A0, 1e-12)
                 cand_pts = self.sample_outer_boundary_points(sim_domain, override_count=n_cand)
+                if cand_pts.shape[0] == 0:
+                    continue
                 with torch.no_grad():
                     Az_bc = model.forward_network('background', cand_pts)
                     res_mag = torch.abs(Az_bc - pot_val_star)
                 cand_det = cand_pts.detach()
                 del Az_bc, cand_pts
                 selected = self._multinomial_rad_select(cand_det, res_mag, k_add, gamma=gamma, floor_c=floor_c)
-                act = state["boundary"]["active"]
-                state["boundary"]["buffer"][act : act + k_add] = selected
-                state["boundary"]["active"] = act + k_add
+                n_sel = selected.shape[0]
+                if n_sel > 0:
+                    act = state["boundary"]["active"]
+                    state["boundary"]["buffer"][act : act + n_sel] = selected
+                    state["boundary"]["active"] = act + n_sel
 
         if was_training:
             model.train()
