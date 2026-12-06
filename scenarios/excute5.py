@@ -35,23 +35,21 @@ plt.rcParams.update({
     "ytick.labelsize": 9.5
 })
 
-output_dir = Path(parent_directory) / "figure_dual_coil_square_iron_core_test"
+output_dir = Path(parent_directory) / "figure_single_coil_square_iron_core_test"
 output_dir.mkdir(parents=True, exist_ok=True)
-checkpoint_name = "dual_coil_square_iron_core_model"
+checkpoint_name = "single_coil_square_iron_core_model"
 
 iron_core_outer_outline = [[-0.045, -0.045], [0.045, -0.045], [0.045, 0.045], [-0.045, 0.045]]
 iron_core_hole_outline = [[-0.029, -0.029], [0.029, -0.029], [0.029, 0.029], [-0.029, 0.029]]
 
 coil_left_outer_outline = [[-0.0535, -0.025], [-0.0475, -0.025], [-0.0475, 0.025], [-0.0535, 0.025]]
 coil_left_inner_outline = [[-0.0265, -0.025], [-0.0205, -0.025], [-0.0205, 0.025], [-0.0265, 0.025]]
-coil_right_inner_outline = [[0.0205, -0.025], [0.0265, -0.025], [0.0265, 0.025], [0.0205, 0.025]]
-coil_right_outer_outline = [[0.0475, -0.025], [0.0535, -0.025], [0.0535, 0.025], [0.0475, 0.025]]
 
 core_material_name = "steel_1008"
 coil_material_name = "copper"
 coil_total_current = 600.0
 
-print("[1/4] PINN MODEL & DUAL-COIL WITH CLOSED SQUARE IRON CORE GEOMETRY SETUP")
+print("[1/4] PINN MODEL & SINGLE-COIL WITH CLOSED SQUARE IRON CORE GEOMETRY SETUP")
 pinn_model = ElectroMagneticPINN()
 sim_domain = pinn_model.simulation_domain_engine_instance
 
@@ -71,7 +69,7 @@ pinn_model.sampler_config.dynamic_resampling = True
 pinn_model.sampler_config.resample_interval = 500
 pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
 pinn_model.sampler_config.enable_budget_incremental_sampling = True
-pinn_model.sampler_config.total_point_budget = 35000
+pinn_model.sampler_config.total_point_budget = 30000
 pinn_model.sampler_config.initial_budget_ratio = 0.4
 pinn_model.sampler_config.incremental_start_epoch = 2000
 pinn_model.sampler_config.incremental_interval = 200
@@ -193,8 +191,6 @@ print(f"[*] iron_core section area: {iron_core.section_area:.6e} m^2")
 coil_specs = [
     ("coil_left_outer", coil_left_outer_outline, coil_total_current),
     ("coil_left_inner", coil_left_inner_outline, -coil_total_current),
-    ("coil_right_inner", coil_right_inner_outline, coil_total_current),
-    ("coil_right_outer", coil_right_outer_outline, -coil_total_current),
 ]
 
 for c_name, c_outline, c_current in coil_specs:
@@ -209,8 +205,8 @@ for c_name, c_outline, c_current in coil_specs:
 
     coil_dom.training_config.pde_fading_beta = 0.0
     coil_dom.training_config.sampling_density_multiplier = 1.0
-    coil_dom.training_config.number_of_interior_points = 500
-    coil_dom.training_config.number_of_surface_points = 1000
+    coil_dom.training_config.number_of_interior_points = 700
+    coil_dom.training_config.number_of_surface_points = 1400
 
     coil_dom.network_config.hidden_layers = 4
     coil_dom.network_config.hidden_neurons = 64
@@ -247,13 +243,13 @@ print("\n[2/4] VERIFYING GEOMETRY & COLLOCATION SAMPLING")
 sim_domain.display(resolution=200)
 pinn_model.display_training_points_count()
 pinn_model.visualize_collocation_sampling(
-    save_path=str(output_dir / "collocation_points_dual_coil_square_iron_core.png"),
+    save_path=str(output_dir / "collocation_points_single_coil_square_iron_core.png"),
     show=True
 )
 
 print("\n[3/4] EXECUTING PINN TRAINING / CHECKPOINT LOADING")
 if re_train_pinn:
-    print("[*] re_train_pinn = True: Training PINN model on dual-coil with closed square iron core...")
+    print("[*] re_train_pinn = True: Training PINN model on single-coil with closed square iron core...")
     pinn_model.execute_training_process()
     print(f"[*] Saving PINN checkpoint: '{checkpoint_name}'...")
     pinn_model.save_checkpoint(checkpoint_name)
@@ -263,7 +259,7 @@ else:
 
 print("\n[4/4] EVALUATING PERMEABILITY L2 & PLOTTING FIELDS")
 pinn_model.evaluate_permeability_l2_error()
-save_fig_path = output_dir / "pinn_fields_dual_coil_square_iron_core.png"
+save_fig_path = output_dir / "pinn_fields_single_coil_square_iron_core.png"
 pinn_model.plot_fields(resolution=240, save_path=str(save_fig_path), show=True)
 print(f"[*] Saved field solution plot to: {save_fig_path}")
 
