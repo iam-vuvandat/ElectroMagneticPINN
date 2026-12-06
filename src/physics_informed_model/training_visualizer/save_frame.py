@@ -196,27 +196,44 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     ax_pts.set_title("Collocation point", fontsize=11, fontweight='bold')
     domain_colors = ['#1a365d', '#742a2a', '#1c4532', '#4a5568', '#44337a', '#7b341e']
     pair_colors = ['#800000', '#004080', '#004d40', '#4a148c', '#bf360c']
+    added_color = '#FF0000'
 
     for idx, (key, d) in enumerate(domains_dict.items()):
         c_dom = domain_colors[idx % len(domain_colors)]
         int_pts = d.get("interior_points")
         if int_pts is not None and int_pts.shape[0] > 0:
             pts_np = int_pts.detach().cpu().numpy()
-            ax_pts.scatter(pts_np[:, 0], pts_np[:, 1], s=0.6, color=c_dom, marker='o', linewidths=0, alpha=0.55)
+            init_int = int(d.get("initial_interior_count", pts_np.shape[0]))
+            if init_int > 0:
+                ax_pts.scatter(pts_np[:init_int, 0], pts_np[:init_int, 1], s=0.6, color=c_dom, marker='o', linewidths=0, alpha=0.55)
+            if pts_np.shape[0] > init_int:
+                ax_pts.scatter(pts_np[init_int:, 0], pts_np[init_int:, 1], s=0.9, color=added_color, marker='o', linewidths=0, alpha=0.85, zorder=4)
         surf_pts = d.get("outer_surface_points", d.get("surface_points"))
         if surf_pts is not None and surf_pts.shape[0] > 0:
             pts_np = surf_pts.detach().cpu().numpy()
-            ax_pts.scatter(pts_np[:, 0], pts_np[:, 1], s=1.2, color=c_dom, marker='o', linewidths=0, alpha=0.85)
+            init_surf = int(d.get("initial_surface_count", pts_np.shape[0]))
+            if init_surf > 0:
+                ax_pts.scatter(pts_np[:init_surf, 0], pts_np[:init_surf, 1], s=1.2, color=c_dom, marker='o', linewidths=0, alpha=0.85)
+            if pts_np.shape[0] > init_surf:
+                ax_pts.scatter(pts_np[init_surf:, 0], pts_np[init_surf:, 1], s=1.6, color=added_color, marker='o', linewidths=0, alpha=0.95, zorder=4)
 
     for p_idx, (pair_key, pair_data) in enumerate(shared_dict.items()):
         if_pts = pair_data.get("interface_points")
         if if_pts is not None and if_pts.shape[0] > 0:
             pts_np = if_pts.detach().cpu().numpy()
             c_pair = pair_colors[p_idx % len(pair_colors)]
-            ax_pts.scatter(pts_np[:, 0], pts_np[:, 1], s=1.2, color=c_pair, marker='o', linewidths=0, alpha=0.95)
+            init_if = int(pair_data.get("initial_interface_count", pts_np.shape[0]))
+            if init_if > 0:
+                ax_pts.scatter(pts_np[:init_if, 0], pts_np[:init_if, 1], s=1.2, color=c_pair, marker='o', linewidths=0, alpha=0.95)
+            if pts_np.shape[0] > init_if:
+                ax_pts.scatter(pts_np[init_if:, 0], pts_np[init_if:, 1], s=1.6, color=added_color, marker='o', linewidths=0, alpha=0.95, zorder=4)
 
     if bc_pts is not None and bc_pts.shape[0] > 0:
-        ax_pts.scatter(bc_coords_np[:, 0], bc_coords_np[:, 1], s=1.5, color='#000000', marker='o', linewidths=0, alpha=0.9)
+        init_bc = int(domains_data.get("initial_boundary_count", bc_coords_np.shape[0]))
+        if init_bc > 0:
+            ax_pts.scatter(bc_coords_np[:init_bc, 0], bc_coords_np[:init_bc, 1], s=1.5, color='#000000', marker='o', linewidths=0, alpha=0.9)
+        if bc_coords_np.shape[0] > init_bc:
+            ax_pts.scatter(bc_coords_np[init_bc:, 0], bc_coords_np[init_bc:, 1], s=1.8, color=added_color, marker='o', linewidths=0, alpha=0.95, zorder=4)
 
     draw_domain_outlines(ax_pts, color='#555555', linestyle='--', linewidth=0.8, alpha=0.6)
     ax_pts.set_xlim(visualizer_instance.x_bounds)

@@ -273,7 +273,8 @@ class CollocationSampler:
         domains_data = {
             "domains": {},
             "shared_interfaces": {},
-            "boundary_points": state["boundary"]["buffer"][:state["boundary"]["active"]].detach().requires_grad_(True)
+            "boundary_points": state["boundary"]["buffer"][:state["boundary"]["active"]].detach().requires_grad_(True),
+            "initial_boundary_count": state["boundary"]["initial"]
         }
         for key, entry in state["domains"].items():
             n_int = entry["active_interior"]
@@ -283,7 +284,9 @@ class CollocationSampler:
                 "domain_object": entry["domain_object"],
                 "interior_points": entry["interior_buffer"][:n_int].detach().requires_grad_(True),
                 "outer_surface_points": surf_view,
-                "surface_points": surf_view
+                "surface_points": surf_view,
+                "initial_interior_count": entry["initial_interior"],
+                "initial_surface_count": entry["initial_surface"]
             }
         for pair_key, p_entry in state["shared_interfaces"].items():
             n_if = p_entry["active"]
@@ -292,7 +295,8 @@ class CollocationSampler:
                 "domain_b": p_entry["domain_b"],
                 "key_a": p_entry["key_a"],
                 "key_b": p_entry["key_b"],
-                "interface_points": p_entry["buffer"][:n_if].detach().requires_grad_(True)
+                "interface_points": p_entry["buffer"][:n_if].detach().requires_grad_(True),
+                "initial_interface_count": p_entry["initial"]
             }
         return domains_data
 
@@ -367,6 +371,7 @@ class CollocationSampler:
             "shared_interfaces": {},
             "boundary": {
                 "max": 0,
+                "initial": 0,
                 "active": 0,
                 "buffer": torch.empty((0, 2), dtype=torch.float32, device=self.device)
             }
@@ -379,9 +384,11 @@ class CollocationSampler:
                     state["domains"][slot_key] = {
                         "domain_object": obj,
                         "max_interior": 0,
+                        "initial_interior": 0,
                         "active_interior": 0,
                         "interior_buffer": torch.empty((0, 2), dtype=torch.float32, device=self.device),
                         "max_surface": 0,
+                        "initial_surface": 0,
                         "active_surface": 0,
                         "surface_buffer": torch.empty((0, 2), dtype=torch.float32, device=self.device)
                     }
@@ -393,6 +400,7 @@ class CollocationSampler:
                         init_pts = self.sample_domain_interior_points(obj, bb, init_c)
                     buf[:init_c] = init_pts.detach()
                 state["domains"][slot_key]["max_interior"] = max_c
+                state["domains"][slot_key]["initial_interior"] = init_c
                 state["domains"][slot_key]["active_interior"] = init_c
                 state["domains"][slot_key]["interior_buffer"] = buf
 
@@ -402,6 +410,7 @@ class CollocationSampler:
                     init_pts = self.sample_domain_outer_surface_points(obj, init_c, jitter=False)
                     buf[:init_c] = init_pts.detach()
                 state["domains"][slot_key]["max_surface"] = max_c
+                state["domains"][slot_key]["initial_surface"] = init_c
                 state["domains"][slot_key]["active_surface"] = init_c
                 state["domains"][slot_key]["surface_buffer"] = buf
 
@@ -417,6 +426,7 @@ class CollocationSampler:
                     "key_a": f"domain_{dom_a.domain_id}",
                     "key_b": f"domain_{dom_b.domain_id}",
                     "max": max_c,
+                    "initial": init_c,
                     "active": init_c,
                     "buffer": buf
                 }
@@ -427,6 +437,7 @@ class CollocationSampler:
                     init_pts = self.sample_outer_boundary_points(simulation_domain_object, override_count=init_c)
                     buf[:init_c] = init_pts.detach()
                 state["boundary"]["max"] = max_c
+                state["boundary"]["initial"] = init_c
                 state["boundary"]["active"] = init_c
                 state["boundary"]["buffer"] = buf
 

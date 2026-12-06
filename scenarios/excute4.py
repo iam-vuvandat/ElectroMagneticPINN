@@ -119,7 +119,7 @@ pinn_model.training_config.lbfgs_warmup_iterations = 0
 pinn_model.training_config.enable_lbfgs_after_fpi_step = False
 pinn_model.training_config.lbfgs_fpi_step_iterations = 0
 
-epochs_warmup_target = 10000
+epochs_warmup_target = 15000
 fpi_iterations = 0
 epochs_per_fpi = 0
 
