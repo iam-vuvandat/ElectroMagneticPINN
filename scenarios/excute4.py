@@ -60,7 +60,7 @@ sim_domain.y_boundaries_tuple = (-0.08, 0.08)
 
 sim_domain.boundary.physics_config.enforce_method = "soft_loss"
 sim_domain.boundary.physics_config.potential_value = 0.0
-sim_domain.boundary.training_config.number_of_boundary_points = 5000
+sim_domain.boundary.training_config.number_of_boundary_points = 1000
 sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
 pinn_model.sampler_config.dynamic_resampling = True
@@ -156,8 +156,8 @@ iron_bar.physics_config.is_nonlinear = True
 
 iron_bar.training_config.pde_fading_beta = 0.0
 iron_bar.training_config.sampling_density_multiplier = 1.0
-iron_bar.training_config.number_of_interior_points = 6000
-iron_bar.training_config.number_of_surface_points = 12000
+iron_bar.training_config.number_of_interior_points = 2000
+iron_bar.training_config.number_of_surface_points = 3000
 
 iron_bar.network_config.hidden_layers = 4
 iron_bar.network_config.hidden_neurons = 64
@@ -186,8 +186,8 @@ coil_left.physics_config.is_nonlinear = False
 
 coil_left.training_config.pde_fading_beta = 0.0
 coil_left.training_config.sampling_density_multiplier = 1.0
-coil_left.training_config.number_of_interior_points = 3000
-coil_left.training_config.number_of_surface_points = 6000
+coil_left.training_config.number_of_interior_points = 700
+coil_left.training_config.number_of_surface_points = 1400
 
 coil_left.network_config.hidden_layers = 4
 coil_left.network_config.hidden_neurons = 64
@@ -209,8 +209,8 @@ coil_right.physics_config.is_nonlinear = False
 
 coil_right.training_config.pde_fading_beta = 0.0
 coil_right.training_config.sampling_density_multiplier = 1.0
-coil_right.training_config.number_of_interior_points = 3000
-coil_right.training_config.number_of_surface_points = 6000
+coil_right.training_config.number_of_interior_points = 700
+coil_right.training_config.number_of_surface_points = 1400
 
 coil_right.network_config.hidden_layers = 4
 coil_right.network_config.hidden_neurons = 64
@@ -224,7 +224,7 @@ print(f"[*] coil_right area: {coil_right.section_area:.6e} m^2 | Jz: {coil_right
 bg_training_cfg = SimpleNamespace(
     pde_fading_beta=0.0,
     sampling_density_multiplier=1.0,
-    number_of_interior_points=30000,
+    number_of_interior_points=5000,
     number_of_surface_points=0
 )
 bg_network_cfg = SimpleNamespace(
