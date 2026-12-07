@@ -125,13 +125,13 @@ pinn_model.sampler_config.dynamic_resampling = True
 pinn_model.sampler_config.resample_interval = 500
 pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
 pinn_model.sampler_config.enable_budget_incremental_sampling = True
-pinn_model.sampler_config.total_point_budget = 50000
-pinn_model.sampler_config.initial_budget_ratio = 0.4
+pinn_model.sampler_config.total_point_budget = 65000
+pinn_model.sampler_config.initial_budget_ratio = 0.65
 pinn_model.sampler_config.incremental_start_epoch = 2000
 pinn_model.sampler_config.incremental_interval = 200
 pinn_model.sampler_config.incremental_step_points = 1000
 pinn_model.sampler_config.rad_gamma = 1.0
-pinn_model.sampler_config.rad_floor_constant = 0.5
+pinn_model.sampler_config.rad_floor_constant = 1.2
 pinn_model.sampler_config.adaptive_candidate_multiplier = 4
 
 pinn_model.visualization_config.active = True
@@ -225,8 +225,8 @@ electromagnet_yoke.physics_config.is_nonlinear = True
 
 electromagnet_yoke.training_config.pde_fading_beta = 0.0
 electromagnet_yoke.training_config.sampling_density_multiplier = 1.0
-electromagnet_yoke.training_config.number_of_interior_points = 4500
-electromagnet_yoke.training_config.number_of_surface_points = 5000
+electromagnet_yoke.training_config.number_of_interior_points = 15000
+electromagnet_yoke.training_config.number_of_surface_points = 7000
 
 electromagnet_yoke.network_config.hidden_layers = 4
 electromagnet_yoke.network_config.hidden_neurons = 96
@@ -245,9 +245,9 @@ electromagnet_yoke.build_domain()
 print(f"[*] electromagnet_yoke section area: {electromagnet_yoke.section_area:.6e} m^2")
 
 die_mold_specs = [
-    ("inner_die_mold", inner_die_outline, 1000, 1500),
-    ("outer_die_mold_right", outer_die_right_outline, 1200, 1800),
-    ("outer_die_mold_left", outer_die_left_outline, 1200, 1800),
+    ("inner_die_mold", inner_die_outline, 2500, 2000),
+    ("outer_die_mold_right", outer_die_right_outline, 3000, 2500),
+    ("outer_die_mold_left", outer_die_left_outline, 3000, 2500),
 ]
 
 for d_name, d_outline, n_int, n_surf in die_mold_specs:
@@ -315,7 +315,7 @@ for c_name, c_outline, c_current in coil_specs:
 bg_training_cfg = SimpleNamespace(
     pde_fading_beta=0.0,
     sampling_density_multiplier=1.0,
-    number_of_interior_points=12000,
+    number_of_interior_points=4000,
     number_of_surface_points=0
 )
 bg_network_cfg = SimpleNamespace(
