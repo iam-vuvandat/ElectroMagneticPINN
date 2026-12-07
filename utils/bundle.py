@@ -193,5 +193,7 @@ def run_bundle(exclude_files=None, exclude_dirs=None):
 
 if __name__ == "__main__":
     exclude_files = ["bundle.txt","requirements.txt","update.py","README.md"]
+
     exclude_dirs = ["utils","ansys_aedt","animation_frames","checkpoints","scenarios"]
+    #exclude_dirs = ["utils","physics_informed_model","animation_frames","checkpoints","scenarios"]
     run_bundle(exclude_files=exclude_files, exclude_dirs=exclude_dirs)
