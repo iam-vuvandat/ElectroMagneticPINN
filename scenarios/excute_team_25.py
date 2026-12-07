@@ -125,7 +125,7 @@ pinn_model.sampler_config.dynamic_resampling = True
 pinn_model.sampler_config.resample_interval = 500
 pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
 pinn_model.sampler_config.enable_budget_incremental_sampling = True
-pinn_model.sampler_config.total_point_budget = 40000
+pinn_model.sampler_config.total_point_budget = 50000
 pinn_model.sampler_config.initial_budget_ratio = 0.4
 pinn_model.sampler_config.incremental_start_epoch = 2000
 pinn_model.sampler_config.incremental_interval = 200
@@ -178,7 +178,7 @@ pinn_model.training_config.lbfgs_warmup_iterations = 0
 pinn_model.training_config.enable_lbfgs_after_fpi_step = False
 pinn_model.training_config.lbfgs_fpi_step_iterations = 0
 
-epochs_warmup_target = 15000
+epochs_warmup_target = 20000
 fpi_iterations = 5
 epochs_per_fpi = 5000
 total_adam_epochs = epochs_warmup_target + fpi_iterations * epochs_per_fpi
@@ -225,8 +225,8 @@ electromagnet_yoke.physics_config.is_nonlinear = True
 
 electromagnet_yoke.training_config.pde_fading_beta = 0.0
 electromagnet_yoke.training_config.sampling_density_multiplier = 1.0
-electromagnet_yoke.training_config.number_of_interior_points = 4000
-electromagnet_yoke.training_config.number_of_surface_points = 4500
+electromagnet_yoke.training_config.number_of_interior_points = 4500
+electromagnet_yoke.training_config.number_of_surface_points = 5000
 
 electromagnet_yoke.network_config.hidden_layers = 4
 electromagnet_yoke.network_config.hidden_neurons = 96
@@ -315,7 +315,7 @@ for c_name, c_outline, c_current in coil_specs:
 bg_training_cfg = SimpleNamespace(
     pde_fading_beta=0.0,
     sampling_density_multiplier=1.0,
-    number_of_interior_points=9000,
+    number_of_interior_points=12000,
     number_of_surface_points=0
 )
 bg_network_cfg = SimpleNamespace(
@@ -323,7 +323,7 @@ bg_network_cfg = SimpleNamespace(
     hidden_neurons=128,
     activation_function=nn.Tanh(),
     fourier_features=True,
-    fourier_sigma=1.3,
+    fourier_sigma=1.8,
     fourier_mapping_size=128
 )
 sim_domain.build_background_domain(
