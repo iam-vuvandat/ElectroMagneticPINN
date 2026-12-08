@@ -228,8 +228,8 @@ electromagnet_yoke.training_config.sampling_density_multiplier = 1.0
 electromagnet_yoke.training_config.number_of_interior_points = 15000
 electromagnet_yoke.training_config.number_of_surface_points = 7000
 
-electromagnet_yoke.network_config.hidden_layers = 4
-electromagnet_yoke.network_config.hidden_neurons = 96
+electromagnet_yoke.network_config.hidden_layers = 5
+electromagnet_yoke.network_config.hidden_neurons = 128
 electromagnet_yoke.network_config.activation_function = nn.Tanh()
 electromagnet_yoke.network_config.fourier_features = True
 electromagnet_yoke.network_config.fourier_sigma = 1.2
@@ -319,11 +319,11 @@ bg_training_cfg = SimpleNamespace(
     number_of_surface_points=0
 )
 bg_network_cfg = SimpleNamespace(
-    hidden_layers=4,
-    hidden_neurons=128,
+    hidden_layers=5,
+    hidden_neurons=256,
     activation_function=nn.Tanh(),
     fourier_features=True,
-    fourier_sigma=1.8,
+    fourier_sigma=1.5,
     fourier_mapping_size=128
 )
 sim_domain.build_background_domain(
