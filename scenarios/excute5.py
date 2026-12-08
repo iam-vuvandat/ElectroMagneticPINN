@@ -168,7 +168,7 @@ iron_core.physics_config.coercive = [0.0, 0.0]
 iron_core.physics_config.current = 0.0
 iron_core.physics_config.is_nonlinear = True
 
-iron_core.training_config.pde_weight = 0.01
+iron_core.training_config.pde_weight = 1.0
 iron_core.training_config.pde_fading_beta = 0.0
 iron_core.training_config.sampling_density_multiplier = 1.0
 iron_core.training_config.number_of_interior_points = 3000
