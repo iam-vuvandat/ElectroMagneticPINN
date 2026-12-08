@@ -139,8 +139,8 @@ pinn_model.training_config.fpi_net_fit_tolerance = 3e-2
 pinn_model.training_config.number_of_adam_epochs = total_adam_epochs
 pinn_model.training_config.linear_warmup_epochs_ratio = epochs_warmup_target / total_adam_epochs
 
-pinn_model.training_config.adam_learning_rate = 5e-4
-pinn_model.training_config.adam_eta_min = 1e-5
+pinn_model.training_config.adam_learning_rate = 1e-3
+pinn_model.training_config.adam_eta_min = 1e-4
 pinn_model.training_config.fpi_lr_begin = 5e-5
 pinn_model.training_config.fpi_lr_finish = 2e-5
 pinn_model.training_config.adam_lr_scheduler = "linear"
@@ -168,7 +168,7 @@ iron_core.physics_config.coercive = [0.0, 0.0]
 iron_core.physics_config.current = 0.0
 iron_core.physics_config.is_nonlinear = True
 
-iron_core.training_config.pde_weight = 1.0
+iron_core.training_config.pde_weight = 500.0
 iron_core.training_config.pde_fading_beta = 0.0
 iron_core.training_config.sampling_density_multiplier = 1.0
 iron_core.training_config.number_of_interior_points = 3000
