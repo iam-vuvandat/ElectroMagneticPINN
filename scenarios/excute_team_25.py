@@ -300,7 +300,7 @@ for c_name, c_outline, c_current in coil_specs:
     coil_dom.physics_config.current = c_current
     coil_dom.physics_config.is_nonlinear = False
 
-    coil_dom.training_config.pde_weight = 0.01
+    coil_dom.training_config.pde_weight = 0.1
     coil_dom.training_config.pde_fading_beta = 0.0
     coil_dom.training_config.sampling_density_multiplier = 1.0
     coil_dom.training_config.number_of_interior_points = 700
@@ -316,7 +316,7 @@ for c_name, c_outline, c_current in coil_specs:
     print(f"[*] {c_name} area: {coil_dom.section_area:.6e} m^2 | Jz: {coil_dom.current_density:.6e} A/m^2")
 
 bg_training_cfg = SimpleNamespace(
-    pde_weight=0.01,
+    pde_weight=0.1,
     pde_fading_beta=0.0,
     sampling_density_multiplier=1.0,
     number_of_interior_points=4000,
