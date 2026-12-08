@@ -195,8 +195,8 @@ pinn_model.training_config.fpi_net_fit_tolerance = 3e-2
 pinn_model.training_config.number_of_adam_epochs = total_adam_epochs
 pinn_model.training_config.linear_warmup_epochs_ratio = epochs_warmup_target / total_adam_epochs
 
-pinn_model.training_config.adam_learning_rate = 5e-4
-pinn_model.training_config.adam_eta_min = 1e-5
+pinn_model.training_config.adam_learning_rate = 1e-3
+pinn_model.training_config.adam_eta_min = 1e-4
 pinn_model.training_config.fpi_lr_begin = 5e-5
 pinn_model.training_config.fpi_lr_finish = 2e-5
 pinn_model.training_config.adam_lr_scheduler = "linear"
@@ -223,7 +223,7 @@ electromagnet_yoke.physics_config.coercive = [0.0, 0.0]
 electromagnet_yoke.physics_config.current = 0.0
 electromagnet_yoke.physics_config.is_nonlinear = True
 
-electromagnet_yoke.training_config.pde_weight = 0.01
+electromagnet_yoke.training_config.pde_weight = 500.0
 electromagnet_yoke.training_config.pde_fading_beta = 0.0
 electromagnet_yoke.training_config.sampling_density_multiplier = 1.0
 electromagnet_yoke.training_config.number_of_interior_points = 15000
@@ -261,7 +261,7 @@ for d_name, d_outline, n_int, n_surf in die_mold_specs:
     die_dom.physics_config.current = 0.0
     die_dom.physics_config.is_nonlinear = True
 
-    die_dom.training_config.pde_weight = 0.01
+    die_dom.training_config.pde_weight = 500.0
     die_dom.training_config.pde_fading_beta = 0.0
     die_dom.training_config.sampling_density_multiplier = 1.0
     die_dom.training_config.number_of_interior_points = n_int
