@@ -110,7 +110,7 @@ pinn_model = ElectroMagneticPINN()
 sim_domain = pinn_model.simulation_domain_engine_instance
 
 sim_domain.physics_config.scale_L0 = 0.22
-sim_domain.physics_config.scale_H0 = 80000.0
+sim_domain.physics_config.scale_H0 = 275000
 sim_domain.physics_config.scale_nu0 = 795774.715459
 sim_domain.physics_config.allow_overlapping_domains = False
 sim_domain.x_boundaries_tuple = (-0.20, 0.20)
@@ -118,13 +118,13 @@ sim_domain.y_boundaries_tuple = (-0.22, 0.22)
 
 sim_domain.boundary.physics_config.enforce_method = "soft_loss"
 sim_domain.boundary.physics_config.potential_value = 0.0
-sim_domain.boundary.training_config.number_of_boundary_points = 1500
+sim_domain.boundary.training_config.number_of_boundary_points = 1000
 sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
 pinn_model.sampler_config.dynamic_resampling = True
-pinn_model.sampler_config.resample_interval = 500
+pinn_model.sampler_config.resample_interval = 1000
 pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
-pinn_model.sampler_config.enable_budget_incremental_sampling = True
+pinn_model.sampler_config.enable_budget_incremental_sampling = False
 pinn_model.sampler_config.total_point_budget = 65000
 pinn_model.sampler_config.initial_budget_ratio = 0.65
 pinn_model.sampler_config.incremental_start_epoch = 2000
@@ -179,7 +179,7 @@ pinn_model.training_config.enable_lbfgs_after_fpi_step = False
 pinn_model.training_config.lbfgs_fpi_step_iterations = 0
 
 epochs_warmup_target = 20000
-fpi_iterations = 5
+fpi_iterations = 0
 epochs_per_fpi = 5000
 total_adam_epochs = epochs_warmup_target + fpi_iterations * epochs_per_fpi
 
@@ -223,14 +223,14 @@ electromagnet_yoke.physics_config.coercive = [0.0, 0.0]
 electromagnet_yoke.physics_config.current = 0.0
 electromagnet_yoke.physics_config.is_nonlinear = True
 
-electromagnet_yoke.training_config.pde_weight = 500.0
+electromagnet_yoke.training_config.pde_weight = 1000.0
 electromagnet_yoke.training_config.pde_fading_beta = 0.0
 electromagnet_yoke.training_config.sampling_density_multiplier = 1.0
-electromagnet_yoke.training_config.number_of_interior_points = 15000
+electromagnet_yoke.training_config.number_of_interior_points = 10000
 electromagnet_yoke.training_config.number_of_surface_points = 7000
 
 electromagnet_yoke.network_config.hidden_layers = 5
-electromagnet_yoke.network_config.hidden_neurons = 128
+electromagnet_yoke.network_config.hidden_neurons = 256
 electromagnet_yoke.network_config.activation_function = nn.Tanh()
 electromagnet_yoke.network_config.fourier_features = True
 electromagnet_yoke.network_config.fourier_sigma = 1.2
@@ -271,7 +271,7 @@ for d_name, d_outline, n_int, n_surf in die_mold_specs:
     die_dom.network_config.hidden_neurons = 64
     die_dom.network_config.activation_function = nn.Tanh()
     die_dom.network_config.fourier_features = True
-    die_dom.network_config.fourier_sigma = 1.2
+    die_dom.network_config.fourier_sigma = 1.0
     die_dom.network_config.fourier_mapping_size = 128
 
     die_dom.nu_network_config.hidden_layers = 4
