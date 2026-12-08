@@ -124,7 +124,7 @@ sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 pinn_model.sampler_config.dynamic_resampling = True
 pinn_model.sampler_config.resample_interval = 1000
 pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
-pinn_model.sampler_config.enable_budget_incremental_sampling = False
+pinn_model.sampler_config.enable_budget_incremental_sampling = True
 pinn_model.sampler_config.total_point_budget = 65000
 pinn_model.sampler_config.initial_budget_ratio = 0.65
 pinn_model.sampler_config.incremental_start_epoch = 2000
@@ -223,7 +223,7 @@ electromagnet_yoke.physics_config.coercive = [0.0, 0.0]
 electromagnet_yoke.physics_config.current = 0.0
 electromagnet_yoke.physics_config.is_nonlinear = True
 
-electromagnet_yoke.training_config.pde_weight = 1000.0
+electromagnet_yoke.training_config.pde_weight = 200.0
 electromagnet_yoke.training_config.pde_fading_beta = 0.0
 electromagnet_yoke.training_config.sampling_density_multiplier = 1.0
 electromagnet_yoke.training_config.number_of_interior_points = 10000
@@ -261,7 +261,7 @@ for d_name, d_outline, n_int, n_surf in die_mold_specs:
     die_dom.physics_config.current = 0.0
     die_dom.physics_config.is_nonlinear = True
 
-    die_dom.training_config.pde_weight = 500.0
+    die_dom.training_config.pde_weight = 200.0
     die_dom.training_config.pde_fading_beta = 0.0
     die_dom.training_config.sampling_density_multiplier = 1.0
     die_dom.training_config.number_of_interior_points = n_int
