@@ -72,34 +72,34 @@ l3 = 0.025
 l4 = 0.010
 
 yoke_outer_outline = [
-    [-0.180, -0.163],
-    [0.180, -0.163],
-    [0.180, 0.163],
-    [-0.180, 0.163]
+    [-0.163, -0.180],
+    [0.163, -0.180],
+    [0.163, 0.180],
+    [-0.163, 0.180]
 ]
 yoke_h_hole = [
-    [-0.130, -0.113],
-    [0.130, -0.113],
-    [0.130, -0.025],
-    [0.025, -0.025],
-    [0.025, 0.025],
-    [0.130, 0.025],
-    [0.130, 0.113],
-    [-0.130, 0.113],
-    [-0.130, 0.025],
-    [-0.025, 0.025],
+    [-0.113, -0.130],
+    [-0.025, -0.130],
     [-0.025, -0.025],
-    [-0.130, -0.025]
+    [0.025, -0.025],
+    [0.025, -0.130],
+    [0.113, -0.130],
+    [0.113, 0.130],
+    [0.025, 0.130],
+    [0.025, 0.025],
+    [-0.025, 0.025],
+    [-0.025, 0.130],
+    [-0.113, 0.130]
 ]
 
 inner_die_outline = create_circle_outline(radius=r1, num_vertices=48)
 outer_die_right_outline = create_outer_die_outline(side=1, l2=l2, l3=l3, l4=l4)
 outer_die_left_outline = create_outer_die_outline(side=-1, l2=l2, l3=l3, l4=l4)
 
-coil_left_top_outline = [[-0.0965, 0.025], [-0.0575, 0.025], [-0.0575, 0.113], [-0.0965, 0.113]]
-coil_left_bottom_outline = [[-0.0965, -0.113], [-0.0575, -0.113], [-0.0575, -0.025], [-0.0965, -0.025]]
-coil_right_top_outline = [[0.0575, 0.025], [0.0965, 0.025], [0.0965, 0.113], [0.0575, 0.113]]
-coil_right_bottom_outline = [[0.0575, -0.113], [0.0965, -0.113], [0.0965, -0.025], [0.0575, -0.025]]
+coil_top_left_outline = [[-0.113, 0.0575], [-0.025, 0.0575], [-0.025, 0.0965], [-0.113, 0.0965]]
+coil_top_right_outline = [[0.025, 0.0575], [0.113, 0.0575], [0.113, 0.0965], [0.025, 0.0965]]
+coil_bottom_left_outline = [[-0.113, -0.0965], [-0.025, -0.0965], [-0.025, -0.0575], [-0.113, -0.0575]]
+coil_bottom_right_outline = [[0.025, -0.0965], [0.113, -0.0965], [0.113, -0.0575], [0.025, -0.0575]]
 
 steel_material_name = "team25_steel"
 coil_material_name = "copper"
@@ -113,8 +113,8 @@ sim_domain.physics_config.scale_L0 = 0.22
 sim_domain.physics_config.scale_H0 = 275000
 sim_domain.physics_config.scale_nu0 = 795774.715459
 sim_domain.physics_config.allow_overlapping_domains = False
-sim_domain.x_boundaries_tuple = (-0.22, 0.22)
-sim_domain.y_boundaries_tuple = (-0.20, 0.20)
+sim_domain.x_boundaries_tuple = (-0.20, 0.20)
+sim_domain.y_boundaries_tuple = (-0.22, 0.22)
 
 sim_domain.boundary.physics_config.enforce_method = "soft_loss"
 sim_domain.boundary.physics_config.potential_value = 0.0
@@ -124,7 +124,7 @@ sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 pinn_model.sampler_config.dynamic_resampling = True
 pinn_model.sampler_config.resample_interval = 1000
 pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
-pinn_model.sampler_config.enable_budget_incremental_sampling = True
+pinn_model.sampler_config.enable_budget_incremental_sampling = False
 pinn_model.sampler_config.total_point_budget = 65000
 pinn_model.sampler_config.initial_budget_ratio = 0.65
 pinn_model.sampler_config.incremental_start_epoch = 2000
@@ -223,7 +223,7 @@ electromagnet_yoke.physics_config.coercive = [0.0, 0.0]
 electromagnet_yoke.physics_config.current = 0.0
 electromagnet_yoke.physics_config.is_nonlinear = True
 
-electromagnet_yoke.training_config.pde_weight = 200.0
+electromagnet_yoke.training_config.pde_weight = 1000.0
 electromagnet_yoke.training_config.pde_fading_beta = 0.0
 electromagnet_yoke.training_config.sampling_density_multiplier = 1.0
 electromagnet_yoke.training_config.number_of_interior_points = 10000
@@ -261,7 +261,7 @@ for d_name, d_outline, n_int, n_surf in die_mold_specs:
     die_dom.physics_config.current = 0.0
     die_dom.physics_config.is_nonlinear = True
 
-    die_dom.training_config.pde_weight = 200.0
+    die_dom.training_config.pde_weight = 500.0
     die_dom.training_config.pde_fading_beta = 0.0
     die_dom.training_config.sampling_density_multiplier = 1.0
     die_dom.training_config.number_of_interior_points = n_int
@@ -284,10 +284,10 @@ for d_name, d_outline, n_int, n_surf in die_mold_specs:
     print(f"[*] {d_name} section area: {die_dom.section_area:.6e} m^2")
 
 coil_specs = [
-    ("coil_left_top", coil_left_top_outline, coil_total_current),
-    ("coil_left_bottom", coil_left_bottom_outline, -coil_total_current),
-    ("coil_right_top", coil_right_top_outline, coil_total_current),
-    ("coil_right_bottom", coil_right_bottom_outline, -coil_total_current),
+    ("coil_top_left", coil_top_left_outline, coil_total_current),
+    ("coil_top_right", coil_top_right_outline, -coil_total_current),
+    ("coil_bottom_left", coil_bottom_left_outline, coil_total_current),
+    ("coil_bottom_right", coil_bottom_right_outline, -coil_total_current),
 ]
 
 for c_name, c_outline, c_current in coil_specs:
@@ -300,7 +300,7 @@ for c_name, c_outline, c_current in coil_specs:
     coil_dom.physics_config.current = c_current
     coil_dom.physics_config.is_nonlinear = False
 
-    coil_dom.training_config.pde_weight = 0.1
+    coil_dom.training_config.pde_weight = 0.01
     coil_dom.training_config.pde_fading_beta = 0.0
     coil_dom.training_config.sampling_density_multiplier = 1.0
     coil_dom.training_config.number_of_interior_points = 700
@@ -316,7 +316,7 @@ for c_name, c_outline, c_current in coil_specs:
     print(f"[*] {c_name} area: {coil_dom.section_area:.6e} m^2 | Jz: {coil_dom.current_density:.6e} A/m^2")
 
 bg_training_cfg = SimpleNamespace(
-    pde_weight=0.1,
+    pde_weight=0.01,
     pde_fading_beta=0.0,
     sampling_density_multiplier=1.0,
     number_of_interior_points=4000,
