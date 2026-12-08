@@ -284,8 +284,8 @@ for d_name, d_outline, n_int, n_surf in die_mold_specs:
     print(f"[*] {d_name} section area: {die_dom.section_area:.6e} m^2")
 
 coil_specs = [
-    ("coil_top_left", coil_top_left_outline, coil_total_current),
-    ("coil_top_right", coil_top_right_outline, -coil_total_current),
+    ("coil_top_left", coil_top_left_outline, -coil_total_current),
+    ("coil_top_right", coil_top_right_outline, coil_total_current),
     ("coil_bottom_left", coil_bottom_left_outline, coil_total_current),
     ("coil_bottom_right", coil_bottom_right_outline, -coil_total_current),
 ]
