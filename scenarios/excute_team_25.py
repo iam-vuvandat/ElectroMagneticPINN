@@ -223,6 +223,7 @@ electromagnet_yoke.physics_config.coercive = [0.0, 0.0]
 electromagnet_yoke.physics_config.current = 0.0
 electromagnet_yoke.physics_config.is_nonlinear = True
 
+electromagnet_yoke.training_config.pde_weight = 0.01
 electromagnet_yoke.training_config.pde_fading_beta = 0.0
 electromagnet_yoke.training_config.sampling_density_multiplier = 1.0
 electromagnet_yoke.training_config.number_of_interior_points = 15000
@@ -260,6 +261,7 @@ for d_name, d_outline, n_int, n_surf in die_mold_specs:
     die_dom.physics_config.current = 0.0
     die_dom.physics_config.is_nonlinear = True
 
+    die_dom.training_config.pde_weight = 0.01
     die_dom.training_config.pde_fading_beta = 0.0
     die_dom.training_config.sampling_density_multiplier = 1.0
     die_dom.training_config.number_of_interior_points = n_int
@@ -298,6 +300,7 @@ for c_name, c_outline, c_current in coil_specs:
     coil_dom.physics_config.current = c_current
     coil_dom.physics_config.is_nonlinear = False
 
+    coil_dom.training_config.pde_weight = 0.01
     coil_dom.training_config.pde_fading_beta = 0.0
     coil_dom.training_config.sampling_density_multiplier = 1.0
     coil_dom.training_config.number_of_interior_points = 700
@@ -313,6 +316,7 @@ for c_name, c_outline, c_current in coil_specs:
     print(f"[*] {c_name} area: {coil_dom.section_area:.6e} m^2 | Jz: {coil_dom.current_density:.6e} A/m^2")
 
 bg_training_cfg = SimpleNamespace(
+    pde_weight=0.01,
     pde_fading_beta=0.0,
     sampling_density_multiplier=1.0,
     number_of_interior_points=4000,
