@@ -78,7 +78,7 @@ def run_single_iron_pde_weight_experiment(iron_pde_weight, warmup_epochs=13000, 
     sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
     pinn_model.sampler_config.dynamic_resampling = True
-    pinn_model.sampler_config.resample_interval = 10
+    pinn_model.sampler_config.resample_interval = 500
     pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
 
     vis_sub_dir = output_dir / f"frames_wpde_{int(iron_pde_weight)}" if output_dir is not None else Path(f"frames_wpde_{int(iron_pde_weight)}")
@@ -141,14 +141,14 @@ def run_single_iron_pde_weight_experiment(iron_pde_weight, warmup_epochs=13000, 
     iron_yoke.network_config.activation_function = nn.Tanh()
     iron_yoke.network_config.fourier_features = True
     iron_yoke.network_config.fourier_sigma = 1.2
-    iron_yoke.network_config.fourier_mapping_size = 256
+    iron_yoke.network_config.fourier_mapping_size = 128
 
     iron_yoke.nu_network_config.hidden_layers = 4
     iron_yoke.nu_network_config.hidden_neurons = 64
     iron_yoke.nu_network_config.activation_function = nn.Tanh()
     iron_yoke.nu_network_config.fourier_features = True
     iron_yoke.nu_network_config.fourier_sigma = 0.9
-    iron_yoke.nu_network_config.fourier_mapping_size = 256
+    iron_yoke.nu_network_config.fourier_mapping_size = 128
     iron_yoke.build_domain()
 
     magnet_left = sim_domain.create_material_domain(
@@ -166,7 +166,7 @@ def run_single_iron_pde_weight_experiment(iron_pde_weight, warmup_epochs=13000, 
     magnet_left.network_config.activation_function = nn.Tanh()
     magnet_left.network_config.fourier_features = True
     magnet_left.network_config.fourier_sigma = 1.2
-    magnet_left.network_config.fourier_mapping_size = 256
+    magnet_left.network_config.fourier_mapping_size = 128
     magnet_left.build_domain()
 
     magnet_right = sim_domain.create_material_domain(
@@ -184,7 +184,7 @@ def run_single_iron_pde_weight_experiment(iron_pde_weight, warmup_epochs=13000, 
     magnet_right.network_config.activation_function = nn.Tanh()
     magnet_right.network_config.fourier_features = True
     magnet_right.network_config.fourier_sigma = 1.2
-    magnet_right.network_config.fourier_mapping_size = 256
+    magnet_right.network_config.fourier_mapping_size = 128
     magnet_right.build_domain()
 
     bg_training_cfg = SimpleNamespace(
@@ -200,7 +200,7 @@ def run_single_iron_pde_weight_experiment(iron_pde_weight, warmup_epochs=13000, 
         activation_function=nn.Tanh(),
         fourier_features=True,
         fourier_sigma=1.5,
-        fourier_mapping_size=256
+        fourier_mapping_size=128
     )
     sim_domain.build_background_domain(
         domain_name="background",
