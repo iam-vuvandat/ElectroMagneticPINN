@@ -46,24 +46,25 @@ def create_circle_outline(radius, num_vertices=48):
     return [[float(radius * np.cos(a)), float(radius * np.sin(a))] for a in angles]
 
 
-def create_outer_die_outline(side=1, l2=0.015, l3=0.025, l4=0.010, y_top=0.0125, x_outer=0.020, num_arc_pts=25):
-    y_vals = np.linspace(-y_top, y_top, num_arc_pts)
-    x_ellipse = l2 * np.sqrt(np.maximum(0.0, 1.0 - (y_vals / l3) ** 2))
-    x_cap = min(float(x_ellipse[-1]), x_outer - l4)
+def create_outer_die_outline(side=1, l2=0.015, l3=0.025, l4=0.010, x_half=0.0125, y_outer=0.020, num_arc_pts=25):
+    u_vals = np.linspace(-x_half, x_half, num_arc_pts)
+    v_ellipse = l2 * np.sqrt(np.maximum(0.0, 1.0 - (u_vals / l3) ** 2))
+    v_cap = min(float(v_ellipse[-1]), y_outer - l4)
 
-    pts = []
-    if x_cap < float(x_ellipse[0]):
-        pts.append([side * x_cap, -y_top])
-    for xe, ye in zip(x_ellipse, y_vals):
-        pts.append([side * float(xe), float(ye)])
-    if x_cap < float(x_ellipse[-1]):
-        pts.append([side * x_cap, y_top])
-    pts.append([side * x_outer, y_top])
-    pts.append([side * x_outer, -y_top])
+    raw_pts = []
+    if v_cap < float(v_ellipse[0]):
+        raw_pts.append([side * v_cap, -x_half])
+    for ve, ue in zip(v_ellipse, u_vals):
+        raw_pts.append([side * float(ve), float(ue)])
+    if v_cap < float(v_ellipse[-1]):
+        raw_pts.append([side * v_cap, x_half])
+    raw_pts.append([side * y_outer, x_half])
+    raw_pts.append([side * y_outer, -x_half])
 
     if side < 0:
-        pts.reverse()
-    return pts
+        raw_pts.reverse()
+
+    return [[-py, px] for px, py in raw_pts]
 
 
 r1 = 0.007
@@ -93,8 +94,8 @@ yoke_h_hole = [
 ]
 
 inner_die_outline = create_circle_outline(radius=r1, num_vertices=48)
-outer_die_right_outline = create_outer_die_outline(side=1, l2=l2, l3=l3, l4=l4)
-outer_die_left_outline = create_outer_die_outline(side=-1, l2=l2, l3=l3, l4=l4)
+outer_die_top_outline = create_outer_die_outline(side=1, l2=l2, l3=l3, l4=l4)
+outer_die_bottom_outline = create_outer_die_outline(side=-1, l2=l2, l3=l3, l4=l4)
 
 coil_top_left_outline = [[-0.113, 0.0575], [-0.025, 0.0575], [-0.025, 0.0965], [-0.113, 0.0965]]
 coil_top_right_outline = [[0.025, 0.0575], [0.113, 0.0575], [0.113, 0.0965], [0.025, 0.0965]]
@@ -195,8 +196,8 @@ pinn_model.training_config.fpi_net_fit_tolerance = 3e-2
 pinn_model.training_config.number_of_adam_epochs = total_adam_epochs
 pinn_model.training_config.linear_warmup_epochs_ratio = epochs_warmup_target / total_adam_epochs
 
-pinn_model.training_config.adam_learning_rate = 1e-3
-pinn_model.training_config.adam_eta_min = 1e-4
+pinn_model.training_config.adam_learning_rate = 5e-4
+pinn_model.training_config.adam_eta_min = 5e-5
 pinn_model.training_config.fpi_lr_begin = 5e-5
 pinn_model.training_config.fpi_lr_finish = 2e-5
 pinn_model.training_config.adam_lr_scheduler = "linear"
@@ -247,8 +248,8 @@ print(f"[*] electromagnet_yoke section area: {electromagnet_yoke.section_area:.6
 
 die_mold_specs = [
     ("inner_die_mold", inner_die_outline, 2500, 2000),
-    ("outer_die_mold_right", outer_die_right_outline, 3000, 2500),
-    ("outer_die_mold_left", outer_die_left_outline, 3000, 2500),
+    ("outer_die_mold_top", outer_die_top_outline, 3000, 2500),
+    ("outer_die_mold_bottom", outer_die_bottom_outline, 3000, 2500),
 ]
 
 for d_name, d_outline, n_int, n_surf in die_mold_specs:
@@ -362,7 +363,7 @@ save_fig_path = output_dir / "pinn_fields_team25_die_press.png"
 pinn_model.plot_fields(resolution=240, save_path=str(save_fig_path), show=True)
 print(f"[*] Saved field solution plot to: {save_fig_path}")
 
-angles_deg = np.arange(5.0, 50.0, 5.0)
+angles_deg = np.arange(45.0, 90.0, 5.0)
 angles_rad = np.deg2rad(angles_deg)
 r_eval = 0.01175
 arc_pts_np = np.column_stack([r_eval * np.cos(angles_rad), r_eval * np.sin(angles_rad)])
