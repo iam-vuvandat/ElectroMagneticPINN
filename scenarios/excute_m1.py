@@ -2,6 +2,7 @@ import os
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 
 import sys
+import argparse
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -35,6 +36,12 @@ plt.rcParams.update({
     "ytick.labelsize": 9.5
 })
 
+STAGE_PDE_WEIGHTS = {
+    1: 1.0,
+    2: 100.0,
+    3: 1000.0
+}
+
 
 def set_deterministic_seed(seed=42):
     np.random.seed(seed)
@@ -43,10 +50,10 @@ def set_deterministic_seed(seed=42):
         torch.cuda.manual_seed_all(seed)
 
 
-def run_single_iron_pde_weight_experiment(iron_pde_weight, warmup_epochs=10000, seed=42, output_dir=None):
+def run_single_iron_pde_weight_experiment(run_stage, iron_pde_weight, warmup_epochs=10000, seed=42, output_dir=None):
     set_deterministic_seed(seed)
 
-    checkpoint_name = f"toymodel1_warmup10k_iron_wpde_{int(iron_pde_weight)}"
+    checkpoint_name = f"toymodel1_stage{run_stage}_warmup10k_iron_wpde_{int(iron_pde_weight)}"
 
     yoke_outline = [[-0.06, -0.03], [0.06, -0.03], [0.06, 0.0], [-0.06, 0.0]]
     magnet_left_outline = [[-0.05, 0.0], [-0.005, 0.0], [-0.005, 0.018], [-0.05, 0.018]]
@@ -59,7 +66,7 @@ def run_single_iron_pde_weight_experiment(iron_pde_weight, warmup_epochs=10000, 
     yoke_material_name = "steel_1008"
 
     print(f"\n======================================================================")
-    print(f"[*] RUNNING EXPERIMENT: iron_yoke pde_weight = {iron_pde_weight} (Adam Warm-up: {warmup_epochs} steps)")
+    print(f"[*] RUNNING STAGE {run_stage}: iron_yoke pde_weight = {iron_pde_weight} (Adam Warm-up: {warmup_epochs} steps)")
     print(f"======================================================================")
 
     pinn_model = ElectroMagneticPINN()
@@ -81,7 +88,7 @@ def run_single_iron_pde_weight_experiment(iron_pde_weight, warmup_epochs=10000, 
     pinn_model.sampler_config.resample_interval = 500
     pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
 
-    vis_sub_dir = output_dir / f"frames_wpde_{int(iron_pde_weight)}" if output_dir is not None else Path(f"frames_wpde_{int(iron_pde_weight)}")
+    vis_sub_dir = output_dir / f"frames_stage{run_stage}_wpde_{int(iron_pde_weight)}" if output_dir is not None else Path(f"frames_stage{run_stage}_wpde_{int(iron_pde_weight)}")
     pinn_model.visualization_config.active = True
     pinn_model.visualization_config.output_directory = str(vis_sub_dir)
     pinn_model.visualization_config.display_colab_frames = False
@@ -245,6 +252,7 @@ def run_single_iron_pde_weight_experiment(iron_pde_weight, warmup_epochs=10000, 
         torch.cuda.empty_cache()
 
     return {
+        "run_stage": int(run_stage),
         "iron_pde_weight": float(iron_pde_weight),
         "checkpoint_name": checkpoint_name,
         "epochs": epochs_arr,
@@ -278,43 +286,51 @@ def smooth_curve(values, window=50):
     return np.convolve(padded, kernel, mode="valid")
 
 
+def parse_run_stage(default_stage=1):
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--run_stage", type=int, default=default_stage)
+    args, _ = parser.parse_known_args()
+    if args.run_stage not in STAGE_PDE_WEIGHTS:
+        raise ValueError(f"Invalid run_stage={args.run_stage}. Must be one of {list(STAGE_PDE_WEIGHTS.keys())}.")
+    return args.run_stage
+
+
 def main():
-    output_dir = Path(parent_directory) / "figure_iron_pde_weight_comparison"
+    RUN_STAGE = 1
+    run_stage = parse_run_stage(default_stage=RUN_STAGE)
+    w_pde = STAGE_PDE_WEIGHTS[run_stage]
+    w_val = int(w_pde)
+    warmup_epochs = 10000
+
+    output_dir = Path(parent_directory) / f"figure_stage{run_stage}_iron_wpde_{w_val}"
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    iron_pde_weights = [1.0, 100.0, 1000.0]
-    warmup_epochs = 10000
-    results = []
-
-    for w_pde in iron_pde_weights:
-        res = run_single_iron_pde_weight_experiment(
-            iron_pde_weight=w_pde,
-            warmup_epochs=warmup_epochs,
-            seed=42,
-            output_dir=output_dir
-        )
-        results.append(res)
+    res = run_single_iron_pde_weight_experiment(
+        run_stage=run_stage,
+        iron_pde_weight=w_pde,
+        warmup_epochs=warmup_epochs,
+        seed=42,
+        output_dir=output_dir
+    )
 
     print("\n======================================================================")
-    print("[*] PLOTTING LOSS COMPARISON ACROSS IRON PDE WEIGHTS (1, 100, 1000)")
+    print(f"[*] PLOTTING LOSS CURVES FOR STAGE {run_stage} (IRON PDE WEIGHT = {w_val})")
     print("======================================================================")
 
-    colors = ["#1565C0", "#E65100", "#2E7D32"]
     fig_loss, axs_loss = plt.subplots(1, 3, figsize=(18, 5.2), dpi=140)
+    ep = res["epochs"]
 
-    for res, color in zip(results, colors):
-        w_val = int(res["iron_pde_weight"])
-        ep = res["epochs"]
-        lbl = rf"$w_{{\mathrm{{PDE,iron}}}} = {w_val}$"
-
-        axs_loss[0].plot(ep, smooth_curve(res["total_loss"], 50), color=color, lw=1.5, label=lbl)
-        axs_loss[1].plot(ep, smooth_curve(res["pde_loss"], 50), color=color, lw=1.5, label=lbl)
-        axs_loss[2].plot(ep, smooth_curve(res["interface_total"], 50), color=color, lw=1.5, label=lbl)
+    axs_loss[0].plot(ep, smooth_curve(res["total_loss"], 50), color="#1565C0", lw=1.5, label="Total Loss")
+    axs_loss[1].plot(ep, smooth_curve(res["pde_loss"], 50), color="#E65100", lw=1.5, label="Weighted PDE Loss")
+    axs_loss[2].plot(ep, smooth_curve(res["az_loss"], 50), color="#2E7D32", lw=1.3, label=r"$A_z$ Interface")
+    axs_loss[2].plot(ep, smooth_curve(res["bn_loss"], 50), color="#6A1B9A", lw=1.3, label=r"$B_n$ Interface")
+    axs_loss[2].plot(ep, smooth_curve(res["ht_loss"], 50), color="#C62828", lw=1.3, label=r"$H_t$ Interface")
+    axs_loss[2].plot(ep, smooth_curve(res["bc_loss"], 50), color="#37474F", lw=1.3, linestyle="--", label="Outer BC")
 
     titles_loss = [
         "Total Loss (Smoothed)",
         "Weighted PDE Loss (All Domains)",
-        r"Total Interface Loss ($A_z + B_n + H_t$)"
+        "Interface & Boundary Losses"
     ]
     for ax, title_str in zip(axs_loss, titles_loss):
         ax.set_yscale("log")
@@ -325,99 +341,95 @@ def main():
         ax.legend(loc="upper right", fontsize=9.5)
 
     fig_loss.suptitle(
-        f"Loss Comparison for Iron Domain PDE Weights {iron_pde_weights} (Pure Adam Warm-up: {warmup_epochs} Steps)",
+        rf"Stage {run_stage}: Loss History for $w_{{\mathrm{{PDE,iron}}}} = {w_val}$ (Pure Adam Warm-up: {warmup_epochs} Steps)",
         fontsize=13,
         fontweight="bold"
     )
     plt.tight_layout(rect=[0, 0, 1, 0.94])
-    loss_fig_path = output_dir / "comparison_loss_iron_wpde_1_100_1000_10k.png"
+    loss_fig_path = output_dir / f"loss_stage{run_stage}_iron_wpde_{w_val}_10k.png"
     fig_loss.savefig(loss_fig_path, dpi=300)
-    print(f"[*] Saved loss comparison plot to: {loss_fig_path}")
+    print(f"[*] Saved loss plot to: {loss_fig_path}")
 
     print("\n======================================================================")
-    print("[*] PLOTTING A_z AND |B| COMPARISON ACROSS IRON PDE WEIGHTS (1, 100, 1000)")
+    print(f"[*] PLOTTING A_z AND |B| FIELDS FOR STAGE {run_stage} (IRON PDE WEIGHT = {w_val})")
     print("======================================================================")
 
-    fig_fields, axs_fields = plt.subplots(2, 3, figsize=(18, 10.5), dpi=140)
+    fig_fields, axs_fields = plt.subplots(1, 2, figsize=(13, 5.6), dpi=140)
 
     levels_b = np.linspace(0.0, 2.0, 101)
     cmap_b = plt.get_cmap("turbo", 100)
     norm_b = mcolors.BoundaryNorm(levels_b, ncolors=cmap_b.N, clip=True)
 
     az_vmin, az_vmax = -0.02, 0.01
+    grid_x = res["grid_x_mm"]
+    grid_y = res["grid_y_mm"]
+    extent = [grid_x.min(), grid_x.max(), grid_y.min(), grid_y.max()]
 
-    for col_idx, res in enumerate(results):
-        w_val = int(res["iron_pde_weight"])
-        grid_x = res["grid_x_mm"]
-        grid_y = res["grid_y_mm"]
-        extent = [grid_x.min(), grid_x.max(), grid_y.min(), grid_y.max()]
+    ax_az = axs_fields[0]
+    im_az = ax_az.imshow(
+        np.clip(res["az_map"], az_vmin, az_vmax),
+        extent=extent,
+        origin="lower",
+        cmap="RdBu_r",
+        vmin=az_vmin,
+        vmax=az_vmax,
+        aspect="equal"
+    )
+    ax_az.contour(
+        grid_x,
+        grid_y,
+        res["az_map"],
+        levels=25,
+        colors="black",
+        linewidths=0.45,
+        alpha=0.55
+    )
+    draw_geometry_outlines(ax_az)
+    ax_az.set_title(rf"$A_z$ (Wb/m) | Stage {run_stage} ($w_{{\mathrm{{PDE,iron}}}} = {w_val}$)", fontweight="bold")
+    ax_az.set_xlabel("X (mm)")
+    ax_az.set_ylabel("Y (mm)")
+    cbar_az = fig_fields.colorbar(im_az, ax=ax_az, fraction=0.046, pad=0.03)
+    cbar_az.set_label(r"$A_z$ (Wb/m)")
 
-        ax_az = axs_fields[0, col_idx]
-        im_az = ax_az.imshow(
-            np.clip(res["az_map"], az_vmin, az_vmax),
-            extent=extent,
-            origin="lower",
-            cmap="RdBu_r",
-            vmin=az_vmin,
-            vmax=az_vmax,
-            aspect="equal"
-        )
-        ax_az.contour(
-            grid_x,
-            grid_y,
-            res["az_map"],
-            levels=25,
-            colors="black",
-            linewidths=0.45,
-            alpha=0.55
-        )
-        draw_geometry_outlines(ax_az)
-        ax_az.set_title(rf"$A_z$ (Wb/m) | $w_{{\mathrm{{PDE,iron}}}} = {w_val}$", fontweight="bold")
-        ax_az.set_xlabel("X (mm)")
-        ax_az.set_ylabel("Y (mm)")
-        cbar_az = fig_fields.colorbar(im_az, ax=ax_az, fraction=0.046, pad=0.03)
-        cbar_az.set_label(r"$A_z$ (Wb/m)")
-
-        ax_b = axs_fields[1, col_idx]
-        im_b = ax_b.imshow(
-            res["b_mag_map"],
-            extent=extent,
-            origin="lower",
-            cmap=cmap_b,
-            norm=norm_b,
-            aspect="equal"
-        )
-        draw_geometry_outlines(ax_b)
-        ax_b.set_title(rf"$|B|$ (Tesla) | $w_{{\mathrm{{PDE,iron}}}} = {w_val}$", fontweight="bold")
-        ax_b.set_xlabel("X (mm)")
-        ax_b.set_ylabel("Y (mm)")
-        cbar_b = fig_fields.colorbar(im_b, ax=ax_b, fraction=0.046, pad=0.03)
-        cbar_b.set_label(r"$|B|$ (T)")
+    ax_b = axs_fields[1]
+    im_b = ax_b.imshow(
+        res["b_mag_map"],
+        extent=extent,
+        origin="lower",
+        cmap=cmap_b,
+        norm=norm_b,
+        aspect="equal"
+    )
+    draw_geometry_outlines(ax_b)
+    ax_b.set_title(rf"$|B|$ (Tesla) | Stage {run_stage} ($w_{{\mathrm{{PDE,iron}}}} = {w_val}$)", fontweight="bold")
+    ax_b.set_xlabel("X (mm)")
+    ax_b.set_ylabel("Y (mm)")
+    cbar_b = fig_fields.colorbar(im_b, ax=ax_b, fraction=0.046, pad=0.03)
+    cbar_b.set_label(r"$|B|$ (T)")
 
     fig_fields.suptitle(
-        f"Magnetic Vector Potential ($A_z$) and Flux Density ($|B|$) Comparison (Adam Warm-up: {warmup_epochs} Steps)",
+        rf"Stage {run_stage}: $A_z$ and $|B|$ Distributions ($w_{{\mathrm{{PDE,iron}}}} = {w_val}$, Warm-up: {warmup_epochs} Steps)",
         fontsize=13,
         fontweight="bold"
     )
-    plt.tight_layout(rect=[0, 0, 1, 0.95])
-    fields_fig_path = output_dir / "comparison_az_b_iron_wpde_1_100_1000_10k.png"
+    plt.tight_layout(rect=[0, 0, 1, 0.94])
+    fields_fig_path = output_dir / f"fields_az_b_stage{run_stage}_iron_wpde_{w_val}_10k.png"
     fig_fields.savefig(fields_fig_path, dpi=300)
-    print(f"[*] Saved A_z and |B| comparison plot to: {fields_fig_path}")
+    print(f"[*] Saved A_z and |B| plot to: {fields_fig_path}")
 
     if "google.colab" in sys.modules:
         from IPython.display import Image, display
         display(Image(filename=str(loss_fig_path)))
         display(Image(filename=str(fields_fig_path)))
 
-        zip_path = Path(parent_directory) / "toymodel1_iron_wpde_1_100_1000_10k_comparison.zip"
-        print(f"[*] Google Colab environment detected. Archiving all results to: {zip_path}...")
+        zip_path = Path(parent_directory) / f"toymodel1_stage{run_stage}_iron_wpde_{w_val}_10k.zip"
+        print(f"[*] Google Colab environment detected. Archiving stage {run_stage} results to: {zip_path}...")
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for res in results:
-                ckpt_path = resolve_checkpoint_filepath(res["checkpoint_name"])
-                if not ckpt_path.exists() and Path(f"{ckpt_path}.pkl").exists():
-                    ckpt_path = Path(f"{ckpt_path}.pkl")
-                if ckpt_path.exists():
-                    zf.write(ckpt_path, arcname=f"checkpoints/{ckpt_path.name}")
+            ckpt_path = resolve_checkpoint_filepath(res["checkpoint_name"])
+            if not ckpt_path.exists() and Path(f"{ckpt_path}.pkl").exists():
+                ckpt_path = Path(f"{ckpt_path}.pkl")
+            if ckpt_path.exists():
+                zf.write(ckpt_path, arcname=f"checkpoints/{ckpt_path.name}")
             if output_dir.exists():
                 for file_item in output_dir.rglob("*"):
                     if file_item.is_file():
