@@ -43,10 +43,10 @@ def set_deterministic_seed(seed=42):
         torch.cuda.manual_seed_all(seed)
 
 
-def run_single_iron_pde_weight_experiment(iron_pde_weight, warmup_epochs=20000, seed=42, output_dir=None):
+def run_single_iron_pde_weight_experiment(iron_pde_weight, warmup_epochs=13000, seed=42, output_dir=None):
     set_deterministic_seed(seed)
 
-    checkpoint_name = f"toymodel1_warmup20k_iron_wpde_{int(iron_pde_weight)}"
+    checkpoint_name = f"toymodel1_warmup13k_iron_wpde_{int(iron_pde_weight)}"
 
     yoke_outline = [[-0.06, -0.03], [0.06, -0.03], [0.06, 0.0], [-0.06, 0.0]]
     magnet_left_outline = [[-0.05, 0.0], [-0.005, 0.0], [-0.005, 0.018], [-0.05, 0.018]]
@@ -283,7 +283,7 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
 
     iron_pde_weights = [1.0, 100.0, 1000.0]
-    warmup_epochs = 20000
+    warmup_epochs = 13000
     results = []
 
     for w_pde in iron_pde_weights:
@@ -330,7 +330,7 @@ def main():
         fontweight="bold"
     )
     plt.tight_layout(rect=[0, 0, 1, 0.94])
-    loss_fig_path = output_dir / "comparison_loss_iron_wpde_1_100_1000.png"
+    loss_fig_path = output_dir / "comparison_loss_iron_wpde_1_100_1000_13k.png"
     fig_loss.savefig(loss_fig_path, dpi=300)
     print(f"[*] Saved loss comparison plot to: {loss_fig_path}")
 
@@ -400,7 +400,7 @@ def main():
         fontweight="bold"
     )
     plt.tight_layout(rect=[0, 0, 1, 0.95])
-    fields_fig_path = output_dir / "comparison_az_b_iron_wpde_1_100_1000.png"
+    fields_fig_path = output_dir / "comparison_az_b_iron_wpde_1_100_1000_13k.png"
     fig_fields.savefig(fields_fig_path, dpi=300)
     print(f"[*] Saved A_z and |B| comparison plot to: {fields_fig_path}")
 
@@ -409,7 +409,7 @@ def main():
         display(Image(filename=str(loss_fig_path)))
         display(Image(filename=str(fields_fig_path)))
 
-        zip_path = Path(parent_directory) / "toymodel1_iron_wpde_1_100_1000_comparison.zip"
+        zip_path = Path(parent_directory) / "toymodel1_iron_wpde_1_100_1000_13k_comparison.zip"
         print(f"[*] Google Colab environment detected. Archiving all results to: {zip_path}...")
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
             for res in results:
