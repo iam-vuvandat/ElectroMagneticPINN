@@ -41,6 +41,25 @@ def _move_tensors_to_cpu(obj):
     return obj
 
 
+def _serialize_domains_specs(sim):
+    if sim is None or not getattr(sim, "domains_list", None):
+        return []
+
+    specs = []
+    for domain in sim.domains_list:
+        spec = {
+            "domain_id": getattr(domain, "domain_id", None),
+            "domain_name": getattr(domain, "domain_name", ""),
+            "geometry_config": getattr(domain, "geometry_config", None),
+            "physics_config": getattr(domain, "physics_config", None),
+            "training_config": getattr(domain, "training_config", None),
+            "network_config": getattr(domain, "network_config", None),
+            "nu_network_config": getattr(domain, "nu_network_config", None),
+        }
+        specs.append(spec)
+    return specs
+
+
 def save_checkpoint(pinn_instance, filepath=None):
     path = resolve_checkpoint_filepath(filepath)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -49,9 +68,11 @@ def save_checkpoint(pinn_instance, filepath=None):
     tm = pinn_instance.training_manager_instance
     sim = pinn_instance.simulation_domain_engine_instance
     vis = pinn_instance.visualizer_instance
+    sampler = getattr(pinn_instance, "collocation_sampler_instance", None)
     boundary_obj = getattr(sim, "boundary", None) if sim else None
 
     checkpoint_data = {
+        "checkpoint_format_version": 2,
         "model_state_dict": arch.state_dict() if arch else None,
         "optimizer_adam_state_dict": (
             tm.optimizer_adam.state_dict() if tm and tm.optimizer_adam else None
@@ -88,6 +109,9 @@ def save_checkpoint(pinn_instance, filepath=None):
         "boundary_geometry_config": boundary_obj.geometry_config if boundary_obj else None,
         "boundary_physics_config": boundary_obj.physics_config if boundary_obj else None,
         "boundary_training_config": boundary_obj.training_config if boundary_obj else None,
+        "domains_specs": _serialize_domains_specs(sim),
+        "sampler_budget_state": getattr(sampler, "_budget_state", None) if sampler else None,
+        "visualizer_frame_paths": list(getattr(vis, "frame_paths", [])) if vis else [],
         "loss_history": vis.loss_history if vis else [],
         "epoch_history": vis.epoch_history if vis else [],
         "pde_loss_history": getattr(vis, "pde_loss_history", []) if vis else [],

@@ -194,6 +194,11 @@ class ElectroMagneticPINN:
     def load_checkpoint(self, filepath=None):
         return load_checkpoint(self, filepath=filepath)
 
+    @classmethod
+    def from_checkpoint(cls, filepath=None):
+        instance = cls()
+        return instance.load_checkpoint(filepath=filepath)
+
     def visualize_collocation_sampling(self, domains_data=None, save_path=None, show=True):
         if domains_data is None:
             if self.collocation_sampler_instance is None:

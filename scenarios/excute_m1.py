@@ -50,10 +50,10 @@ def set_deterministic_seed(seed=42):
         torch.cuda.manual_seed_all(seed)
 
 
-def run_single_iron_pde_weight_experiment(run_stage, iron_pde_weight, warmup_epochs=10000, seed=42, output_dir=None):
+def run_single_iron_pde_weight_experiment(run_stage, iron_pde_weight, warmup_epochs=15000, seed=42, output_dir=None):
     set_deterministic_seed(seed)
 
-    checkpoint_name = f"toymodel1_stage{run_stage}_warmup10k_iron_wpde_{int(iron_pde_weight)}"
+    checkpoint_name = f"toymodel1_stage{run_stage}_warmup15k_iron_wpde_{int(iron_pde_weight)}.pkl"
 
     yoke_outline = [[-0.06, -0.03], [0.06, -0.03], [0.06, 0.0], [-0.06, 0.0]]
     magnet_left_outline = [[-0.05, 0.0], [-0.005, 0.0], [-0.005, 0.018], [-0.05, 0.018]]
@@ -286,7 +286,7 @@ def smooth_curve(values, window=50):
     return np.convolve(padded, kernel, mode="valid")
 
 
-def parse_run_stage(default_stage=3):
+def parse_run_stage(default_stage=1):
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--run_stage", type=int, default=default_stage)
     args, _ = parser.parse_known_args()
@@ -296,11 +296,11 @@ def parse_run_stage(default_stage=3):
 
 
 def main():
-    RUN_STAGE = 3
+    RUN_STAGE = 1
     run_stage = parse_run_stage(default_stage=RUN_STAGE)
     w_pde = STAGE_PDE_WEIGHTS[run_stage]
     w_val = int(w_pde)
-    warmup_epochs = 10000
+    warmup_epochs = 15000
 
     output_dir = Path(parent_directory) / f"figure_stage{run_stage}_iron_wpde_{w_val}"
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -346,7 +346,7 @@ def main():
         fontweight="bold"
     )
     plt.tight_layout(rect=[0, 0, 1, 0.94])
-    loss_fig_path = output_dir / f"loss_stage{run_stage}_iron_wpde_{w_val}_10k.png"
+    loss_fig_path = output_dir / f"loss_stage{run_stage}_iron_wpde_{w_val}_15k.png"
     fig_loss.savefig(loss_fig_path, dpi=300)
     print(f"[*] Saved loss plot to: {loss_fig_path}")
 
@@ -413,7 +413,7 @@ def main():
         fontweight="bold"
     )
     plt.tight_layout(rect=[0, 0, 1, 0.94])
-    fields_fig_path = output_dir / f"fields_az_b_stage{run_stage}_iron_wpde_{w_val}_10k.png"
+    fields_fig_path = output_dir / f"fields_az_b_stage{run_stage}_iron_wpde_{w_val}_15k.png"
     fig_fields.savefig(fields_fig_path, dpi=300)
     print(f"[*] Saved A_z and |B| plot to: {fields_fig_path}")
 
@@ -422,7 +422,7 @@ def main():
         display(Image(filename=str(loss_fig_path)))
         display(Image(filename=str(fields_fig_path)))
 
-        zip_path = Path(parent_directory) / f"toymodel1_stage{run_stage}_iron_wpde_{w_val}_10k.zip"
+        zip_path = Path(parent_directory) / f"toymodel1_stage{run_stage}_iron_wpde_{w_val}_15k.zip"
         print(f"[*] Google Colab environment detected. Archiving stage {run_stage} results to: {zip_path}...")
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
             ckpt_path = resolve_checkpoint_filepath(res["checkpoint_name"])
