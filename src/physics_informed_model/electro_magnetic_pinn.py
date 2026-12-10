@@ -44,6 +44,13 @@ class ElectroMagneticPINN:
             enable_lbfgs_after_fpi_step=False,
             linear_warmup_epochs_ratio=0.3,
 
+            pde_weight=1.0,
+            interface_weight=1.0,
+            interface_potential_weight=1.0,
+            interface_bn_weight=1.0,
+            interface_ht_weight=1.0,
+            boundary_loss_weight=100.0,
+
             enable_curriculum_weighting=False,
             curriculum_steepness=15.0,
             curriculum_order=("loss_ht", "loss_a", "loss_bn", "loss_pde"),

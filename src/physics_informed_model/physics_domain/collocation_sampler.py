@@ -529,23 +529,42 @@ class CollocationSampler:
         chosen_idx = torch.multinomial(probs, num_samples=num_select, replacement=False)
         return candidate_pts[chosen_idx].detach()
 
-    def _get_interface_weights(self):
+    def _resolve_weight(self, domain_a, domain_b, attr_name, default=1.0):
         pinn = self.electro_magnetic_pinn
-        w_cfg = getattr(pinn, 'loss_weights_config', None)
-        w_az = float(getattr(w_cfg, 'interface_potential_weight', 1.0)) if w_cfg else 1.0
-        w_bn = float(getattr(w_cfg, 'interface_bn_weight', 1.0)) if w_cfg else 1.0
-        w_ht = float(getattr(w_cfg, 'interface_ht_weight', 1.0)) if w_cfg else 1.0
-        return w_az, w_bn, w_ht
+        t_cfg = getattr(pinn, 'training_config', None) if pinn else None
+        g_val = getattr(t_cfg, attr_name, None) if t_cfg else None
+        base_val = float(g_val) if g_val is not None else float(default)
+
+        d_a_cfg = getattr(domain_a, 'training_config', None) if domain_a else None
+        val_a = getattr(d_a_cfg, attr_name, None) if d_a_cfg else None
+        w_a = float(val_a) if val_a is not None else base_val
+
+        if domain_b is None or getattr(domain_b, 'domain_name', '') == 'background':
+            return w_a
+
+        d_b_cfg = getattr(domain_b, 'training_config', None) if domain_b else None
+        val_b = getattr(d_b_cfg, attr_name, None) if d_b_cfg else None
+        w_b = float(val_b) if val_b is not None else base_val
+        return 0.5 * (w_a + w_b)
+
+    def _get_interface_weights(self, domain_a=None, domain_b=None):
+        w_if = self._resolve_weight(domain_a, domain_b, 'interface_weight', default=1.0)
+        w_az = self._resolve_weight(domain_a, domain_b, 'interface_potential_weight', default=1.0)
+        w_bn = self._resolve_weight(domain_a, domain_b, 'interface_bn_weight', default=1.0)
+        w_ht = self._resolve_weight(domain_a, domain_b, 'interface_ht_weight', default=1.0)
+        return w_if * w_az, w_if * w_bn, w_if * w_ht
 
     def _apply_pde_fading(self, dom, pts, res_abs):
         pinn = self.electro_magnetic_pinn
         pde_eval = pinn.maxwell_pde_loss_instance
-        t_cfg = getattr(pinn, 'training_config', None)
-        beta = float(getattr(t_cfg, 'pde_fading_beta', 0.0)) if t_cfg else 0.0
-        if beta > 0.0 and hasattr(pde_eval, 'compute_boundary_fading_weights'):
-            fw = pde_eval.compute_boundary_fading_weights(dom, pts, beta=beta).view(-1)
-            return res_abs.view(-1) * torch.sqrt(torch.clamp(fw, min=0.0))
-        return res_abs.view(-1)
+        d_cfg = getattr(dom, 'training_config', None)
+        beta = float(getattr(d_cfg, 'pde_fading_beta', 0.0)) if d_cfg else 0.0
+        w_pde = self._resolve_weight(dom, None, 'pde_weight', default=1.0)
+        scale_w = float(np.sqrt(max(w_pde, 0.0)))
+        if beta > 0.0 and hasattr(pde_eval, 'compute_fading_weight'):
+            fw = pde_eval.compute_fading_weight(dom, pts).view(-1)
+            return res_abs.view(-1) * torch.sqrt(torch.clamp(fw, min=0.0)) * scale_w
+        return res_abs.view(-1) * scale_w
 
     def incremental_rad_step(self, step_points=None):
         if self._budget_state is None:
@@ -567,7 +586,6 @@ class CollocationSampler:
         gamma = float(getattr(s_cfg, 'rad_gamma', 1.0))
         floor_c = float(getattr(s_cfg, 'rad_floor_constant', 0.5))
         cand_mult = max(int(getattr(s_cfg, 'adaptive_candidate_multiplier', 4)), 2)
-        w_az, w_bn, w_ht = self._get_interface_weights()
 
         pinn = self.electro_magnetic_pinn
         model = pinn.pinn_architecture_instance
@@ -635,6 +653,7 @@ class CollocationSampler:
                     slot_mean_res.append(0.0)
                     continue
                 probe_pts = probe_pts.detach().requires_grad_(True)
+                w_az, w_bn, w_ht = self._get_interface_weights(dom, bg_domain)
                 e_az, e_bn, e_ht = if_eval.compute_pointwise_pair_components(net_key, dom, 'background', bg_domain, probe_pts)
                 tot_r = torch.sqrt(torch.clamp((w_az * e_az + w_bn * e_bn + w_ht * e_ht).detach(), min=0.0))
                 mean_r = float(torch.mean(tot_r).item()) if tot_r.numel() > 0 else 1e-6
@@ -648,6 +667,7 @@ class CollocationSampler:
                     slot_mean_res.append(0.0)
                     continue
                 probe_pts = probe_pts.detach().requires_grad_(True)
+                w_az, w_bn, w_ht = self._get_interface_weights(p_entry["domain_a"], p_entry["domain_b"])
                 e_az, e_bn, e_ht = if_eval.compute_pointwise_pair_components(
                     p_entry["key_a"], p_entry["domain_a"], p_entry["key_b"], p_entry["domain_b"], probe_pts
                 )
@@ -723,6 +743,7 @@ class CollocationSampler:
                 if cand_pts.shape[0] == 0:
                     continue
                 cand_pts = cand_pts.detach().requires_grad_(True)
+                w_az, w_bn, w_ht = self._get_interface_weights(dom, bg_domain)
                 e_az, e_bn, e_ht = if_eval.compute_pointwise_pair_components(net_key, dom, 'background', bg_domain, cand_pts)
                 res_mag = torch.sqrt(torch.clamp((w_az * e_az + w_bn * e_bn + w_ht * e_ht).detach(), min=0.0))
                 cand_det = cand_pts.detach()
@@ -740,6 +761,7 @@ class CollocationSampler:
                 if cand_pts.shape[0] == 0:
                     continue
                 cand_pts = cand_pts.detach().requires_grad_(True)
+                w_az, w_bn, w_ht = self._get_interface_weights(p_entry["domain_a"], p_entry["domain_b"])
                 e_az, e_bn, e_ht = if_eval.compute_pointwise_pair_components(
                     p_entry["key_a"], p_entry["domain_a"], p_entry["key_b"], p_entry["domain_b"], cand_pts
                 )

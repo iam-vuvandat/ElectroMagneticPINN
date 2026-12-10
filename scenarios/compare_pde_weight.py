@@ -95,23 +95,17 @@ def get_domain_by_candidates(sim_domain, candidate_names, fallback_index=None):
     return None
 
 
-def get_domain_nu_values(pinn_arch, dom_obj, net_key, bx_np, by_np, scale_H0, scale_nu0, device):
+def get_domain_nu_values(pinn_arch, dom_obj, net_key, pts_tensor, scale_L0, scale_nu0):
     mu0 = 4.0 * np.pi * 1e-7
     phys = getattr(dom_obj, "physics_config", None)
     is_nonlinear = bool(getattr(phys, "is_nonlinear", False))
     if is_nonlinear and hasattr(pinn_arch, "nu_networks") and net_key in pinn_arch.nu_networks:
-        b_mag_phys = np.sqrt(bx_np**2 + by_np**2)
-        b_scale = (scale_H0 / scale_nu0) if scale_nu0 != 0.0 else 1.0
-        b_scaled_t = torch.tensor(
-            (b_mag_phys / b_scale)[:, None],
-            dtype=torch.float32,
-            device=device
-        )
+        pts_scaled = pts_tensor / scale_L0
         with torch.no_grad():
-            nu_scaled = pinn_arch.forward_nu_network(net_key, b_scaled_t)
+            nu_scaled = pinn_arch.forward_nu_network(net_key, pts_scaled)
         return (nu_scaled.detach().cpu().numpy().ravel()) * scale_nu0
     mu_r = float(getattr(phys, "relative_permeability", 1.0)) if phys is not None else 1.0
-    return np.full_like(bx_np, 1.0 / (mu_r * mu0), dtype=np.float64)
+    return np.full(pts_tensor.shape[0], 1.0 / (mu_r * mu0), dtype=np.float64)
 
 
 def evaluate_interface_jumps(pinn_model, num_pts=400):
@@ -120,7 +114,6 @@ def evaluate_interface_jumps(pinn_model, num_pts=400):
     device = pinn_model.computation_device
 
     scale_L0 = float(pinn_model.L0)
-    scale_H0 = float(pinn_model.H0)
     scale_nu0 = float(pinn_model.nu0)
     scale_A0 = float(pinn_model.A0)
 
@@ -136,10 +129,10 @@ def evaluate_interface_jumps(pinn_model, num_pts=400):
             "rms_delta_ht": np.nan
         }
 
-    key_iron = resolve_domain_net_key(iron_dom)
-    key_mag_l = resolve_domain_net_key(mag_l_dom)
-    key_mag_r = resolve_domain_net_key(mag_r_dom)
-    key_bg = resolve_domain_net_key(bg_dom)
+    key_iron = resolve_domain_net_key(iron_dom, pinn_arch)
+    key_mag_l = resolve_domain_net_key(mag_l_dom, pinn_arch)
+    key_mag_r = resolve_domain_net_key(mag_r_dom, pinn_arch)
+    key_bg = resolve_domain_net_key(bg_dom, pinn_arch)
 
     for k in (key_iron, key_mag_l, key_mag_r, key_bg):
         if k not in pinn_arch.networks:
@@ -163,11 +156,11 @@ def evaluate_interface_jumps(pinn_model, num_pts=400):
 
         pts_a = torch.tensor(xy, dtype=torch.float32, device=device, requires_grad=True)
         az_a, bx_a, by_a = compute_domain_field_and_gradients(pinn_arch, key_a, pts_a, scale_L0, scale_A0)
-        nu_a = get_domain_nu_values(pinn_arch, dom_a, key_a, bx_a, by_a, scale_H0, scale_nu0, device)
+        nu_a = get_domain_nu_values(pinn_arch, dom_a, key_a, pts_a, scale_L0, scale_nu0)
 
         pts_b = torch.tensor(xy, dtype=torch.float32, device=device, requires_grad=True)
         az_b, bx_b, by_b = compute_domain_field_and_gradients(pinn_arch, key_b, pts_b, scale_L0, scale_A0)
-        nu_b = get_domain_nu_values(pinn_arch, dom_b, key_b, bx_b, by_b, scale_H0, scale_nu0, device)
+        nu_b = get_domain_nu_values(pinn_arch, dom_b, key_b, pts_b, scale_L0, scale_nu0)
 
         bn_a = bx_a * nx + by_a * ny
         bn_b = bx_b * nx + by_b * ny
@@ -332,13 +325,13 @@ def smooth_curve(values, window=50):
 
 def main():
     checkpoints_dir = Path(parent_directory) / "checkpoints"
-    output_dir = Path(parent_directory) / "figure_checkpoint_comparison_wpde_1_100_1000"
+    output_dir = Path(parent_directory) / "figure_checkpoint_comparison_wpde_1_100_1000_15k"
     output_dir.mkdir(parents=True, exist_ok=True)
 
     stage_specs = [
-        (1, 1.0, "toymodel1_stage1_warmup10k_iron_wpde_1"),
-        (2, 100.0, "toymodel1_stage2_warmup10k_iron_wpde_100"),
-        (3, 1000.0, "toymodel1_stage3_warmup10k_iron_wpde_1000")
+        (1, 1.0, "toymodel1_stage1_warmup15k_iron_wpde_1"),
+        (2, 100.0, "toymodel1_stage2_warmup15k_iron_wpde_100"),
+        (3, 1000.0, "toymodel1_stage3_warmup15k_iron_wpde_1000")
     ]
 
     grid_x_mm = np.linspace(-120.0, 120.0, 241)
@@ -383,17 +376,50 @@ def main():
             ax.legend(loc="upper right", fontsize=9.5)
 
         fig_loss.suptitle(
-            "Checkpoint Loss Comparison Across Iron Domain PDE Weights (1, 100, 1000)",
+            "Checkpoint Loss Comparison Across Iron Domain PDE Weights (1, 100, 1000) - 15k Epochs",
             fontsize=13,
             fontweight="bold"
         )
         plt.tight_layout(rect=[0, 0, 1, 0.94])
-        loss_fig_path = output_dir / "comparison_loss_from_checkpoints_10k.png"
+        loss_fig_path = output_dir / "comparison_loss_from_checkpoints_15k.png"
         fig_loss.savefig(loss_fig_path, dpi=300)
         print(f"[*] Saved loss comparison figure to: {loss_fig_path}")
+
+        fig_iface, axs_iface = plt.subplots(1, 3, figsize=(18, 5.2), dpi=140)
+        for res, color in zip(results, colors):
+            w_val = int(res["iron_pde_weight"])
+            ep = res["epochs"]
+            lbl = rf"$w_{{\mathrm{{PDE,iron}}}} = {w_val}$"
+            axs_iface[0].plot(ep, smooth_curve(res["az_loss"], 50), color=color, lw=1.5, label=lbl)
+            axs_iface[1].plot(ep, smooth_curve(res["bn_loss"], 50), color=color, lw=1.5, label=lbl)
+            axs_iface[2].plot(ep, smooth_curve(res["ht_loss"], 50), color=color, lw=1.5, label=lbl)
+
+        titles_iface = [
+            r"Potential Continuity Loss ($\mathcal{L}_{A_z}$)",
+            r"Normal Flux Continuity Loss ($\mathcal{L}_{B_n}$)",
+            r"Tangential Field Continuity Loss ($\mathcal{L}_{H_t}$)"
+        ]
+        for ax, title_str in zip(axs_iface, titles_iface):
+            ax.set_yscale("log")
+            ax.set_title(title_str, fontweight="bold")
+            ax.set_xlabel("Adam Warm-up Epoch")
+            ax.set_ylabel("Interface Loss Component")
+            ax.grid(True, which="both", linestyle="--", alpha=0.3)
+            ax.legend(loc="upper right", fontsize=9.5)
+
+        fig_iface.suptitle(
+            "Interface Loss Component Breakdown Across Iron Domain PDE Weights (1, 100, 1000) - 15k Epochs",
+            fontsize=13,
+            fontweight="bold"
+        )
+        plt.tight_layout(rect=[0, 0, 1, 0.94])
+        iface_fig_path = output_dir / "comparison_interface_breakdown_from_checkpoints_15k.png"
+        fig_iface.savefig(iface_fig_path, dpi=300)
+        print(f"[*] Saved interface breakdown comparison figure to: {iface_fig_path}")
     else:
         loss_fig_path = None
-        print("[!] Loss history arrays not found inside checkpoints; skipping loss curve plot.")
+        iface_fig_path = None
+        print("[!] Loss history arrays not found inside checkpoints; skipping loss curve plots.")
 
     fig_fields, axs_fields = plt.subplots(2, 3, figsize=(18, 10.5), dpi=140)
     levels_b = np.linspace(0.0, 2.0, 101)
@@ -451,12 +477,12 @@ def main():
         cbar_b.set_label(r"$|B|$ (T)")
 
     fig_fields.suptitle(
-        "2D Field Distribution Comparison from Saved Checkpoints ($w_{\\mathrm{PDE,iron}} \\in \\{1, 100, 1000\\}$)",
+        "2D Field Distribution Comparison from Saved Checkpoints ($w_{\\mathrm{PDE,iron}} \\in \\{1, 100, 1000\\}$) - 15k Epochs",
         fontsize=13,
         fontweight="bold"
     )
     plt.tight_layout(rect=[0, 0, 1, 0.95])
-    fields_fig_path = output_dir / "comparison_2d_fields_from_checkpoints_10k.png"
+    fields_fig_path = output_dir / "comparison_2d_fields_from_checkpoints_15k.png"
     fig_fields.savefig(fields_fig_path, dpi=300)
     print(f"[*] Saved 2D field comparison figure to: {fields_fig_path}")
 
@@ -492,16 +518,16 @@ def main():
         ax.legend(loc="best", fontsize=9.5)
 
     fig_lines.suptitle(
-        "1D Quantitative Line Profile Comparison Across Iron PDE Weights (1, 100, 1000)",
+        "1D Quantitative Line Profile Comparison Across Iron PDE Weights (1, 100, 1000) - 15k Epochs",
         fontsize=13,
         fontweight="bold"
     )
     plt.tight_layout(rect=[0, 0, 1, 0.95])
-    lines_fig_path = output_dir / "comparison_1d_profiles_from_checkpoints_10k.png"
+    lines_fig_path = output_dir / "comparison_1d_profiles_from_checkpoints_15k.png"
     fig_lines.savefig(lines_fig_path, dpi=300)
     print(f"[*] Saved 1D line profiles figure to: {lines_fig_path}")
 
-    csv_path = output_dir / "comparison_metrics_summary.csv"
+    csv_path = output_dir / "comparison_metrics_summary_15k.csv"
     header = [
         "stage",
         "iron_pde_weight",
@@ -555,10 +581,12 @@ def main():
         from IPython.display import Image, display
         if loss_fig_path is not None and loss_fig_path.exists():
             display(Image(filename=str(loss_fig_path)))
+        if iface_fig_path is not None and iface_fig_path.exists():
+            display(Image(filename=str(iface_fig_path)))
         display(Image(filename=str(fields_fig_path)))
         display(Image(filename=str(lines_fig_path)))
 
-        zip_path = Path(parent_directory) / "toymodel1_checkpoint_comparison_wpde_1_100_1000.zip"
+        zip_path = Path(parent_directory) / "toymodel1_checkpoint_comparison_wpde_1_100_1000_15k.zip"
         print(f"[*] Google Colab environment detected. Archiving comparison results to: {zip_path}...")
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
             for file_item in output_dir.rglob("*"):

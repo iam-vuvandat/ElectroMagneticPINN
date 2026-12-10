@@ -137,7 +137,11 @@ def train_adam(
             bd = training_manager_instance.last_loss_breakdown
             bc_val = bd.get('boundary_loss', 0.0)
             current_lr = training_manager_instance.optimizer_adam.param_groups[0]['lr']
-            if getattr(training_manager_instance, 'relobralo_balancer', None) is not None:
+            has_dynamic_weights = (
+                getattr(training_manager_instance, 'relobralo_balancer', None) is not None
+                or getattr(training_manager_instance, 'curriculum_scheduler', None) is not None
+            )
+            if has_dynamic_weights:
                 lmb = bd.get('relobralo_lambdas', {})
                 has_bc = 'loss_bc' in lmb
                 bc_str = f" | BC = {bc_val:.2e}" if has_bc else ""

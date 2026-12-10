@@ -39,7 +39,12 @@ class MaterialDomain:
             pde_fading_beta=100.0,
             sampling_density_multiplier=1.0,
             number_of_interior_points=2000,
-            number_of_surface_points=1200
+            number_of_surface_points=1200,
+            pde_weight=None,
+            interface_weight=None,
+            interface_potential_weight=None,
+            interface_bn_weight=None,
+            interface_ht_weight=None
         )
         
         self.network_config = SimpleNamespace(

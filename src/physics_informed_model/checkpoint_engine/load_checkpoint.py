@@ -99,6 +99,7 @@ def _restore_domains_from_specs(sim, domains_specs):
     ]
     material_specs.sort(key=lambda s: (s.get("domain_id") is None, s.get("domain_id", 0)))
 
+    restored_material_pairs = []
     for spec in material_specs:
         dom = MaterialDomain(
             domain_name=spec.get("domain_name", "material_domain"),
@@ -111,8 +112,7 @@ def _restore_domains_from_specs(sim, domains_specs):
         _copy_namespace(spec.get("nu_network_config"), dom.nu_network_config)
         dom.build_domain()
         sim.add_material_domain(dom)
-        if spec.get("domain_id") is not None:
-            dom.domain_id = int(spec["domain_id"])
+        restored_material_pairs.append((dom, spec.get("domain_id")))
 
     bg_specs = [
         s for s in domains_specs if s.get("domain_name", "") == "background"
@@ -126,10 +126,16 @@ def _restore_domains_from_specs(sim, domains_specs):
         )
         if bg_spec.get("physics_config") is not None:
             _copy_namespace(bg_spec.get("physics_config"), bg_dom.physics_config)
+        for dom, saved_id in restored_material_pairs:
+            if saved_id is not None:
+                dom.domain_id = int(saved_id)
         if bg_spec.get("domain_id") is not None:
             bg_dom.domain_id = int(bg_spec["domain_id"])
     else:
         sim.build_background_domain()
+        for dom, saved_id in restored_material_pairs:
+            if saved_id is not None:
+                dom.domain_id = int(saved_id)
 
 
 def _restore_legacy_domains_from_state_dict(sim, state_dict):
@@ -156,6 +162,7 @@ def _restore_legacy_domains_from_state_dict(sim, state_dict):
     sim.domains_list = []
     sim.background_domain = None
 
+    restored_legacy_pairs = []
     for idx, dk in enumerate(domain_keys):
         dom = MaterialDomain(domain_name=dk, simulation_domain=sim)
         x0 = x_min + (idx + 1) * dx * 2.0
@@ -173,13 +180,16 @@ def _restore_legacy_domains_from_state_dict(sim, state_dict):
             dom.nu_network_config = _infer_network_config_from_state_dict(state_dict, "nu_networks", dk)
         dom.build_domain()
         sim.add_material_domain(dom)
-        if dk.startswith("domain_") and dk.split("_")[1].isdigit():
-            dom.domain_id = int(dk.split("_")[1])
+        parsed_id = int(dk.split("_")[1]) if dk.startswith("domain_") and dk.split("_")[1].isdigit() else None
+        restored_legacy_pairs.append((dom, parsed_id))
 
     bg_net_cfg = None
     if "background" in net_keys:
         bg_net_cfg = _infer_network_config_from_state_dict(state_dict, "networks", "background")
     sim.build_background_domain(network_config=bg_net_cfg)
+    for dom, parsed_id in restored_legacy_pairs:
+        if parsed_id is not None:
+            dom.domain_id = parsed_id
 
 
 def load_checkpoint(pinn_instance, filepath=None):

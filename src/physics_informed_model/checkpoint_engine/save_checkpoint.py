@@ -41,6 +41,23 @@ def _move_tensors_to_cpu(obj):
     return obj
 
 
+def _sanitize_sampler_budget_state(budget_state):
+    if budget_state is None:
+        return None
+    excluded_keys = {"domain_object", "domain_a", "domain_b"}
+    if isinstance(budget_state, dict):
+        return {
+            k: _sanitize_sampler_budget_state(v)
+            for k, v in budget_state.items()
+            if k not in excluded_keys
+        }
+    if isinstance(budget_state, list):
+        return [_sanitize_sampler_budget_state(v) for v in budget_state]
+    if isinstance(budget_state, tuple):
+        return tuple(_sanitize_sampler_budget_state(v) for v in budget_state)
+    return budget_state
+
+
 def _serialize_domains_specs(sim):
     if sim is None or not getattr(sim, "domains_list", None):
         return []
@@ -70,6 +87,9 @@ def save_checkpoint(pinn_instance, filepath=None):
     vis = pinn_instance.visualizer_instance
     sampler = getattr(pinn_instance, "collocation_sampler_instance", None)
     boundary_obj = getattr(sim, "boundary", None) if sim else None
+
+    raw_budget_state = getattr(sampler, "_budget_state", None) if sampler else None
+    clean_budget_state = _sanitize_sampler_budget_state(raw_budget_state)
 
     checkpoint_data = {
         "checkpoint_format_version": 2,
@@ -110,7 +130,7 @@ def save_checkpoint(pinn_instance, filepath=None):
         "boundary_physics_config": boundary_obj.physics_config if boundary_obj else None,
         "boundary_training_config": boundary_obj.training_config if boundary_obj else None,
         "domains_specs": _serialize_domains_specs(sim),
-        "sampler_budget_state": getattr(sampler, "_budget_state", None) if sampler else None,
+        "sampler_budget_state": clean_budget_state,
         "visualizer_frame_paths": list(getattr(vis, "frame_paths", [])) if vis else [],
         "loss_history": vis.loss_history if vis else [],
         "epoch_history": vis.epoch_history if vis else [],

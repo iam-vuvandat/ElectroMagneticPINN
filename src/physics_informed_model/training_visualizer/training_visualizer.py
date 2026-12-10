@@ -69,12 +69,12 @@ class TrainingVisualizer:
         self.ht_loss_history.append(ht_val)
         self.bc_loss_history.append(bc_val)
 
-        lmb = loss_breakdown.get('relobralo_lambdas', {})
-        self.w_pde_history.append(float(lmb.get('loss_pde', 1.0)))
-        self.w_az_history.append(float(lmb.get('loss_a', 1.0)))
-        self.w_bn_history.append(float(lmb.get('loss_bn', 1.0)))
-        self.w_ht_history.append(float(lmb.get('loss_ht', 1.0)))
-        self.w_bc_history.append(float(lmb.get('loss_bc', 1.0)))
+        weights_map = loss_breakdown.get('effective_weights', loss_breakdown.get('relobralo_lambdas', {}))
+        self.w_pde_history.append(float(weights_map.get('loss_pde', 1.0)))
+        self.w_az_history.append(float(weights_map.get('loss_a', 1.0)))
+        self.w_bn_history.append(float(weights_map.get('loss_bn', 1.0)))
+        self.w_ht_history.append(float(weights_map.get('loss_ht', 1.0)))
+        self.w_bc_history.append(float(weights_map.get('loss_bc', 1.0)))
 
     def save_frame(self, epoch, loss_value, domains_data, loss_breakdown=None, fpi_step=None):
         return save_frame(

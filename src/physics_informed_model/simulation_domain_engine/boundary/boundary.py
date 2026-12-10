@@ -25,7 +25,7 @@ class Boundary:
         )
 
         self.training_config = SimpleNamespace(
-            boundary_loss_weight=100.0,
+            boundary_loss_weight=None,
             number_of_boundary_points=1000
         )
 
