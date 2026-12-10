@@ -296,7 +296,7 @@ def parse_run_stage(default_stage=1):
 
 
 def main():
-    RUN_STAGE = 1
+    RUN_STAGE = 2
     run_stage = parse_run_stage(default_stage=RUN_STAGE)
     w_pde = STAGE_PDE_WEIGHTS[run_stage]
     w_val = int(w_pde)
