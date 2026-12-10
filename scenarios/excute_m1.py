@@ -286,7 +286,7 @@ def smooth_curve(values, window=50):
     return np.convolve(padded, kernel, mode="valid")
 
 
-def parse_run_stage(default_stage=1):
+def parse_run_stage(default_stage=2):
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--run_stage", type=int, default=default_stage)
     args, _ = parser.parse_known_args()
@@ -296,7 +296,7 @@ def parse_run_stage(default_stage=1):
 
 
 def main():
-    RUN_STAGE = 1
+    RUN_STAGE = 2
     run_stage = parse_run_stage(default_stage=RUN_STAGE)
     w_pde = STAGE_PDE_WEIGHTS[run_stage]
     w_val = int(w_pde)
