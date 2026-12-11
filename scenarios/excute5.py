@@ -55,7 +55,7 @@ pinn_model = ElectroMagneticPINN()
 sim_domain = pinn_model.simulation_domain_engine_instance
 
 sim_domain.physics_config.scale_L0 = 0.12
-sim_domain.physics_config.scale_H0 = 80000.0
+sim_domain.physics_config.scale_H0 = 15000.0
 sim_domain.physics_config.scale_nu0 = 795774.715459
 sim_domain.physics_config.allow_overlapping_domains = False
 sim_domain.x_boundaries_tuple = (-0.12, 0.12)
