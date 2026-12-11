@@ -56,6 +56,20 @@ def set_deterministic_seed(seed=42):
         torch.cuda.manual_seed_all(seed)
 
 
+def _ensure_default_training_weights(training_cfg):
+    weight_defaults = {
+        "interface_potential_weight": 1.0,
+        "interface_normal_flux_weight": 1.0,
+        "interface_tangential_field_weight": 1.0,
+    }
+    for attr_name, default_val in weight_defaults.items():
+        if getattr(training_cfg, attr_name, None) is None:
+            setattr(training_cfg, attr_name, default_val)
+    for attr_name, attr_val in vars(training_cfg).items():
+        if attr_name.endswith("_weight") and attr_val is None:
+            setattr(training_cfg, attr_name, 1.0)
+
+
 def run_single_total_pde_weight_experiment(run_stage, total_pde_weight, warmup_epochs=15000, seed=42, output_dir=None):
     set_deterministic_seed(seed)
 
@@ -154,6 +168,7 @@ def run_single_total_pde_weight_experiment(run_stage, total_pde_weight, warmup_e
     iron_yoke.training_config.sampling_density_multiplier = 1.0
     iron_yoke.training_config.number_of_interior_points = 3000
     iron_yoke.training_config.number_of_surface_points = 6000
+    _ensure_default_training_weights(iron_yoke.training_config)
 
     iron_yoke.network_config.hidden_layers = 4
     iron_yoke.network_config.hidden_neurons = 128
@@ -180,6 +195,7 @@ def run_single_total_pde_weight_experiment(run_stage, total_pde_weight, warmup_e
     magnet_left.training_config.pde_weight = float(total_pde_weight)
     magnet_left.training_config.number_of_interior_points = 1000
     magnet_left.training_config.number_of_surface_points = 4000
+    _ensure_default_training_weights(magnet_left.training_config)
     magnet_left.network_config.hidden_layers = 4
     magnet_left.network_config.hidden_neurons = 64
     magnet_left.network_config.activation_function = nn.Tanh()
@@ -198,6 +214,7 @@ def run_single_total_pde_weight_experiment(run_stage, total_pde_weight, warmup_e
     magnet_right.training_config.pde_weight = float(total_pde_weight)
     magnet_right.training_config.number_of_interior_points = 1000
     magnet_right.training_config.number_of_surface_points = 4000
+    _ensure_default_training_weights(magnet_right.training_config)
     magnet_right.network_config.hidden_layers = 4
     magnet_right.network_config.hidden_neurons = 64
     magnet_right.network_config.activation_function = nn.Tanh()
@@ -211,7 +228,10 @@ def run_single_total_pde_weight_experiment(run_stage, total_pde_weight, warmup_e
         pde_fading_beta=0.0,
         sampling_density_multiplier=1.0,
         number_of_interior_points=10000,
-        number_of_surface_points=0
+        number_of_surface_points=0,
+        interface_potential_weight=1.0,
+        interface_normal_flux_weight=1.0,
+        interface_tangential_field_weight=1.0
     )
     bg_network_cfg = SimpleNamespace(
         hidden_layers=4,
