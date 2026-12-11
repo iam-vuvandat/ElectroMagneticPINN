@@ -626,6 +626,10 @@ def main():
     generated_images = []
 
     if len(stages_to_run) > 1 and not args.sequential:
+        main_module = sys.modules.get("__main__")
+        if main_module is not None and not hasattr(main_module, "__spec__"):
+            main_module.__spec__ = None
+
         ctx = mp.get_context("spawn")
         error_queue = ctx.Queue()
         num_gpus = torch.cuda.device_count() if torch.cuda.is_available() else 0
