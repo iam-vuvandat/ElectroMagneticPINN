@@ -1,20 +1,28 @@
 import torch
 from training_engine.resolve_domain_net_key import resolve_domain_net_key
 
+_WEIGHT_ALIASES = {
+    "interface_bn_weight": ("interface_bn_weight", "interface_normal_flux_weight"),
+    "interface_ht_weight": ("interface_ht_weight", "interface_tangential_field_weight"),
+}
+
 
 def _resolve_domain_weight(domain, pinn, attr_name, default=1.0):
+    candidates = _WEIGHT_ALIASES.get(attr_name, (attr_name,))
     if domain is not None:
         d_cfg = getattr(domain, 'training_config', None)
         if d_cfg is not None:
-            d_val = getattr(d_cfg, attr_name, None)
-            if d_val is not None:
-                return float(d_val)
+            for name in candidates:
+                d_val = getattr(d_cfg, name, None)
+                if d_val is not None:
+                    return float(d_val)
     if pinn is not None:
         t_cfg = getattr(pinn, 'training_config', None)
         if t_cfg is not None:
-            g_val = getattr(t_cfg, attr_name, None)
-            if g_val is not None:
-                return float(g_val)
+            for name in candidates:
+                g_val = getattr(t_cfg, name, None)
+                if g_val is not None:
+                    return float(g_val)
     return float(default)
 
 
@@ -134,7 +142,8 @@ def compute_loss(training_manager_instance, domains_data, update_relobralo=True,
     w_bc_static = 1.0
     if enforce_method == 'soft_loss' and bc_pts is not None and bc_pts.shape[0] > 0:
         bc_pts_dev = bc_pts.to(device)
-        pot_val_star = float(getattr(boundary_obj.physics_config, 'potential_value', 0.0)) / max(sim_domain.A0, 1e-12)
+        pot_val_raw = getattr(boundary_obj.physics_config, 'potential_value', 0.0)
+        pot_val_star = (float(pot_val_raw) if pot_val_raw is not None else 0.0) / max(sim_domain.A0, 1e-12)
         phys_props = sim_domain.evaluate_global_physical_properties(bc_pts_dev)
         mat_id = phys_props["material_classification"].view(-1)
 
@@ -156,7 +165,8 @@ def compute_loss(training_manager_instance, domains_data, update_relobralo=True,
             if bc_w_cfg is not None:
                 w_bc_static = float(bc_w_cfg)
             else:
-                w_bc_static = float(getattr(pinn.training_config, 'boundary_loss_weight', 100.0))
+                g_bc_w = getattr(pinn.training_config, 'boundary_loss_weight', None)
+                w_bc_static = float(g_bc_w) if g_bc_w is not None else 100.0
             total_bc_tensor = w_bc_static * raw_bc_loss
 
     raw_losses = {
@@ -198,11 +208,11 @@ def compute_loss(training_manager_instance, domains_data, update_relobralo=True,
     weighted_ht_val = total_ht_tensor.item()
     weighted_if_sum = weighted_az_val + weighted_bn_val + weighted_ht_val
 
-    g_pde_w = float(getattr(pinn.training_config, 'pde_weight', 1.0))
-    g_if_w = float(getattr(pinn.training_config, 'interface_weight', 1.0))
-    g_az_w = float(getattr(pinn.training_config, 'interface_potential_weight', 1.0))
-    g_bn_w = float(getattr(pinn.training_config, 'interface_bn_weight', 1.0))
-    g_ht_w = float(getattr(pinn.training_config, 'interface_ht_weight', 1.0))
+    g_pde_w = _resolve_domain_weight(None, pinn, 'pde_weight', default=1.0)
+    g_if_w = _resolve_domain_weight(None, pinn, 'interface_weight', default=1.0)
+    g_az_w = _resolve_domain_weight(None, pinn, 'interface_potential_weight', default=1.0)
+    g_bn_w = _resolve_domain_weight(None, pinn, 'interface_bn_weight', default=1.0)
+    g_ht_w = _resolve_domain_weight(None, pinn, 'interface_ht_weight', default=1.0)
 
     effective_weights = {
         "loss_pde": lambdas["loss_pde"] * g_pde_w,

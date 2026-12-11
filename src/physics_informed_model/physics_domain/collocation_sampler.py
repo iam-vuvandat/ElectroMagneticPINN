@@ -330,7 +330,8 @@ class CollocationSampler:
         for domain in simulation_domain_object.domains_list:
             d_name = getattr(domain, 'domain_name', '')
             key = 'background' if d_name == 'background' else f'domain_{domain.domain_id}'
-            mult = float(getattr(domain.training_config, 'sampling_density_multiplier', 1.0))
+            mult_raw = getattr(domain.training_config, 'sampling_density_multiplier', 1.0)
+            mult = float(mult_raw) if mult_raw is not None else 1.0
             base_int = max(0.0, float(domain.training_config.number_of_interior_points) * mult)
             has_outer_surf = False
             if d_name != 'background':
@@ -360,9 +361,13 @@ class CollocationSampler:
                 test_shared = self.sample_shared_interface_points(dom_a, dom_b, 4)
                 if test_shared.shape[0] > 0:
                     pair_key = f"domain_{dom_a.domain_id}_vs_domain_{dom_b.domain_id}"
+                    mult_a_raw = getattr(dom_a.training_config, 'sampling_density_multiplier', 1.0)
+                    mult_a = float(mult_a_raw) if mult_a_raw is not None else 1.0
+                    mult_b_raw = getattr(dom_b.training_config, 'sampling_density_multiplier', 1.0)
+                    mult_b = float(mult_b_raw) if mult_b_raw is not None else 1.0
                     avg_s = 0.5 * (
-                        float(dom_a.training_config.number_of_surface_points) * float(getattr(dom_a.training_config, 'sampling_density_multiplier', 1.0))
-                        + float(dom_b.training_config.number_of_surface_points) * float(getattr(dom_b.training_config, 'sampling_density_multiplier', 1.0))
+                        float(dom_a.training_config.number_of_surface_points) * mult_a
+                        + float(dom_b.training_config.number_of_surface_points) * mult_b
                     )
                     slots.append(("shared", pair_key, (dom_a, dom_b), max(0.0, avg_s)))
 
@@ -530,21 +535,32 @@ class CollocationSampler:
         return candidate_pts[chosen_idx].detach()
 
     def _resolve_weight(self, domain_a, domain_b, attr_name, default=1.0):
+        aliases = {
+            "interface_bn_weight": ("interface_bn_weight", "interface_normal_flux_weight"),
+            "interface_ht_weight": ("interface_ht_weight", "interface_tangential_field_weight"),
+        }.get(attr_name, (attr_name,))
+
+        def _read_first(cfg, fallback):
+            if cfg is None:
+                return float(fallback)
+            for name in aliases:
+                v = getattr(cfg, name, None)
+                if v is not None:
+                    return float(v)
+            return float(fallback)
+
         pinn = self.electro_magnetic_pinn
         t_cfg = getattr(pinn, 'training_config', None) if pinn else None
-        g_val = getattr(t_cfg, attr_name, None) if t_cfg else None
-        base_val = float(g_val) if g_val is not None else float(default)
+        base_val = _read_first(t_cfg, default)
 
         d_a_cfg = getattr(domain_a, 'training_config', None) if domain_a else None
-        val_a = getattr(d_a_cfg, attr_name, None) if d_a_cfg else None
-        w_a = float(val_a) if val_a is not None else base_val
+        w_a = _read_first(d_a_cfg, base_val)
 
         if domain_b is None or getattr(domain_b, 'domain_name', '') == 'background':
             return w_a
 
         d_b_cfg = getattr(domain_b, 'training_config', None) if domain_b else None
-        val_b = getattr(d_b_cfg, attr_name, None) if d_b_cfg else None
-        w_b = float(val_b) if val_b is not None else base_val
+        w_b = _read_first(d_b_cfg, base_val)
         return 0.5 * (w_a + w_b)
 
     def _get_interface_weights(self, domain_a=None, domain_b=None):
@@ -558,7 +574,8 @@ class CollocationSampler:
         pinn = self.electro_magnetic_pinn
         pde_eval = pinn.maxwell_pde_loss_instance
         d_cfg = getattr(dom, 'training_config', None)
-        beta = float(getattr(d_cfg, 'pde_fading_beta', 0.0)) if d_cfg else 0.0
+        beta_raw = getattr(d_cfg, 'pde_fading_beta', 0.0) if d_cfg else 0.0
+        beta = float(beta_raw) if beta_raw is not None else 0.0
         w_pde = self._resolve_weight(dom, None, 'pde_weight', default=1.0)
         scale_w = float(np.sqrt(max(w_pde, 0.0)))
         if beta > 0.0 and hasattr(pde_eval, 'compute_fading_weight'):
@@ -817,7 +834,8 @@ class CollocationSampler:
         mat_domains = [d for d in simulation_domain_object.domains_list if getattr(d, 'domain_name', '') != 'background']
 
         for domain in simulation_domain_object.domains_list:
-            mult = float(getattr(domain.training_config, 'sampling_density_multiplier', 1.0))
+            mult_raw = getattr(domain.training_config, 'sampling_density_multiplier', 1.0)
+            mult = float(mult_raw) if mult_raw is not None else 1.0
             base_interior = int(domain.training_config.number_of_interior_points)
             base_surface = int(domain.training_config.number_of_surface_points)
 
@@ -843,7 +861,11 @@ class CollocationSampler:
             for j in range(i + 1, len(mat_domains)):
                 dom_a, dom_b = mat_domains[i], mat_domains[j]
                 avg_surf_pts = int(round(0.5 * (dom_a.training_config.number_of_surface_points + dom_b.training_config.number_of_surface_points)))
-                mult = 0.5 * (float(getattr(dom_a.training_config, 'sampling_density_multiplier', 1.0)) + float(getattr(dom_b.training_config, 'sampling_density_multiplier', 1.0)))
+                mult_a_raw = getattr(dom_a.training_config, 'sampling_density_multiplier', 1.0)
+                mult_a = float(mult_a_raw) if mult_a_raw is not None else 1.0
+                mult_b_raw = getattr(dom_b.training_config, 'sampling_density_multiplier', 1.0)
+                mult_b = float(mult_b_raw) if mult_b_raw is not None else 1.0
+                mult = 0.5 * (mult_a + mult_b)
                 actual_pts = int(round(avg_surf_pts * mult))
 
                 shared_pts = self.sample_shared_interface_points(dom_a, dom_b, actual_pts)

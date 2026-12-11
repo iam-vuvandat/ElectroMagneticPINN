@@ -26,6 +26,16 @@ class InterfaceLoss:
             return self.electro_magnetic_pinn.simulation_domain_engine_instance.nu0
         return self._nu0
 
+    def _resolve_weight(self, domain, attr_names, default=1.0):
+        for cfg_owner in (domain, self.electro_magnetic_pinn):
+            cfg = getattr(cfg_owner, 'training_config', None) if cfg_owner is not None else None
+            if cfg is not None:
+                for attr in attr_names:
+                    val = getattr(cfg, attr, None)
+                    if val is not None:
+                        return float(val)
+        return float(default)
+
     def _compute_normals_and_tangents_from_outline(self, domain, surf_pts):
         start_pts = domain.precomputed_edge_starts.to(device=surf_pts.device, dtype=surf_pts.dtype)
         edge_vecs = domain.precomputed_edge_vecs.to(device=surf_pts.device, dtype=surf_pts.dtype)
@@ -155,9 +165,9 @@ class InterfaceLoss:
         loss_Bn = torch.mean(err_Bn)
         loss_Ht = torch.mean(err_Ht)
 
-        w_az = float(getattr(domain_a.training_config, 'interface_potential_weight', 1.0))
-        w_bn = float(getattr(domain_a.training_config, 'interface_bn_weight', 1.0))
-        w_ht = float(getattr(domain_a.training_config, 'interface_ht_weight', 1.0))
+        w_az = self._resolve_weight(domain_a, ('interface_potential_weight',), default=1.0)
+        w_bn = self._resolve_weight(domain_a, ('interface_bn_weight', 'interface_normal_flux_weight'), default=1.0)
+        w_ht = self._resolve_weight(domain_a, ('interface_ht_weight', 'interface_tangential_field_weight'), default=1.0)
 
         weighted_interface = w_az * loss_val + w_bn * loss_Bn + w_ht * loss_Ht
         return weighted_interface, loss_val, loss_Bn, loss_Ht
