@@ -2,7 +2,7 @@ import os
 import torch
 import numpy as np
 
-from training_visualizer.resolve_domain_net_key import resolve_domain_net_key
+from training_engine.resolve_domain_net_key import resolve_domain_net_key
 from training_visualizer.save_frame import save_frame
 from training_visualizer.generate_gif import generate_gif
 from training_visualizer.generate_mp4 import generate_mp4

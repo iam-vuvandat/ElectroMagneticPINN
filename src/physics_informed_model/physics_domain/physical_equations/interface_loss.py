@@ -161,11 +161,3 @@ class InterfaceLoss:
 
         weighted_interface = w_az * loss_val + w_bn * loss_Bn + w_ht * loss_Ht
         return weighted_interface, loss_val, loss_Bn, loss_Ht
-
-    def compute_loss_components(self, network_key, domain, surf_pts, background_key='background'):
-        bg_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance.background_domain
-        return self._compute_pair_components(network_key, domain, background_key, bg_domain, surf_pts)
-
-    def compute_loss(self, network_key, domain, surf_pts, background_key='background'):
-        weighted_interface, _, _, _ = self.compute_loss_components(network_key, domain, surf_pts, background_key)
-        return weighted_interface

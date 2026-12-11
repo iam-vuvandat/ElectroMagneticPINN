@@ -12,12 +12,13 @@ def train_lbfgs(training_manager_instance, max_iterations, domains_data):
     pinn = training_manager_instance.electro_magnetic_pinn
     t_cfg = getattr(pinn, 'training_config', None)
     log_interval = getattr(t_cfg, 'lbfgs_log_interval', 25)
+    max_eval = int(getattr(t_cfg, 'lbfgs_maximum_evaluations', training_manager_instance.lbfgs_maximum_evaluations))
 
     training_manager_instance.optimizer_lbfgs = optim.LBFGS(
         model.networks.parameters(),
         lr=training_manager_instance.lbfgs_learning_rate,
         max_iter=max_iterations,
-        max_eval=int(max_iterations * 1.25),
+        max_eval=max_eval,
         tolerance_grad=training_manager_instance.lbfgs_tolerance_gradient,
         tolerance_change=training_manager_instance.lbfgs_tolerance_change,
         history_size=training_manager_instance.lbfgs_history_size,

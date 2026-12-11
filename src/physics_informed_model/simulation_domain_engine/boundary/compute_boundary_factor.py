@@ -1,4 +1,4 @@
-def compute_boundary_factor(self, points_tensor, domain_scale=None):
+def compute_boundary_factor(self, points_tensor):
     x_min, x_max = self.geometry_config.x_boundaries_tuple
     y_min, y_max = self.geometry_config.y_boundaries_tuple
     x = points_tensor[:, 0:1]

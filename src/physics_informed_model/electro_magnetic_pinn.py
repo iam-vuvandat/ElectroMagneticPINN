@@ -102,7 +102,6 @@ class ElectroMagneticPINN:
             generate_mp4_video=True,
             mp4_filename="training_process.mp4",
             animation_fps=5,
-            gif_fps=5,
             mp4_codec="libx264",
             mp4_quality=8,
             display_colab_frames=True,
@@ -114,6 +113,10 @@ class ElectroMagneticPINN:
             res_vmax=10.0,             
             res_cmap="inferno",                                   
             res_discrete_levels=[1e-4, 1e-3, 1e-2, 1e-1, 1.0, 10.0], 
+
+            if_vmin=1e-7,
+            if_vmax=1e-2,
+            if_discrete_levels=[1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2],
 
             mur_scale="linear",       
             mur_vmin=0.0,             

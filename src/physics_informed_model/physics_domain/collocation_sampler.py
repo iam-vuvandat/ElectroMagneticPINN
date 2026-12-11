@@ -194,10 +194,6 @@ class CollocationSampler:
         shared_ends = sub_ends[is_shared]
         return self.sample_subsegments_points(shared_starts, shared_ends, number_of_points, jitter=jitter)
 
-    def sample_domain_surface_points(self, domain_object, number_of_points):
-        sub_starts, sub_ends = self._build_split_subsegments(domain_object)
-        return self.sample_subsegments_points(sub_starts, sub_ends, number_of_points)
-
     def _sample_air_box(self, simulation_domain_object, target_count, x_min, x_max, y_min, y_max):
         if target_count <= 0:
             return torch.empty((0, 2), dtype=torch.float32, device=self.device)
@@ -529,21 +525,20 @@ class CollocationSampler:
         chosen_idx = torch.multinomial(probs, num_samples=num_select, replacement=False)
         return candidate_pts[chosen_idx].detach()
 
-    def _get_interface_weights(self):
-        pinn = self.electro_magnetic_pinn
-        w_cfg = getattr(pinn, 'loss_weights_config', None)
-        w_az = float(getattr(w_cfg, 'interface_potential_weight', 1.0)) if w_cfg else 1.0
-        w_bn = float(getattr(w_cfg, 'interface_bn_weight', 1.0)) if w_cfg else 1.0
-        w_ht = float(getattr(w_cfg, 'interface_ht_weight', 1.0)) if w_cfg else 1.0
+    @staticmethod
+    def _get_interface_weights(domain_a=None):
+        t_cfg = getattr(domain_a, 'training_config', None) if domain_a is not None else None
+        w_az = float(getattr(t_cfg, 'interface_potential_weight', 1.0)) if t_cfg is not None else 1.0
+        w_bn = float(getattr(t_cfg, 'interface_bn_weight', 1.0)) if t_cfg is not None else 1.0
+        w_ht = float(getattr(t_cfg, 'interface_ht_weight', 1.0)) if t_cfg is not None else 1.0
         return w_az, w_bn, w_ht
 
     def _apply_pde_fading(self, dom, pts, res_abs):
-        pinn = self.electro_magnetic_pinn
-        pde_eval = pinn.maxwell_pde_loss_instance
-        t_cfg = getattr(pinn, 'training_config', None)
-        beta = float(getattr(t_cfg, 'pde_fading_beta', 0.0)) if t_cfg else 0.0
-        if beta > 0.0 and hasattr(pde_eval, 'compute_boundary_fading_weights'):
-            fw = pde_eval.compute_boundary_fading_weights(dom, pts, beta=beta).view(-1)
+        pde_eval = self.electro_magnetic_pinn.maxwell_pde_loss_instance
+        dom_t_cfg = getattr(dom, 'training_config', None)
+        beta = float(getattr(dom_t_cfg, 'pde_fading_beta', 0.0)) if dom_t_cfg is not None else 0.0
+        if beta > 0.0 and hasattr(pde_eval, 'compute_fading_weight'):
+            fw = pde_eval.compute_fading_weight(dom, pts).view(-1)
             return res_abs.view(-1) * torch.sqrt(torch.clamp(fw, min=0.0))
         return res_abs.view(-1)
 
@@ -567,7 +562,6 @@ class CollocationSampler:
         gamma = float(getattr(s_cfg, 'rad_gamma', 1.0))
         floor_c = float(getattr(s_cfg, 'rad_floor_constant', 0.5))
         cand_mult = max(int(getattr(s_cfg, 'adaptive_candidate_multiplier', 4)), 2)
-        w_az, w_bn, w_ht = self._get_interface_weights()
 
         pinn = self.electro_magnetic_pinn
         model = pinn.pinn_architecture_instance
@@ -630,6 +624,7 @@ class CollocationSampler:
                 entry = state["domains"][slot_key]
                 dom = entry["domain_object"]
                 net_key = resolve_domain_net_key(dom, model)
+                w_az, w_bn, w_ht = self._get_interface_weights(dom)
                 probe_pts = self.sample_domain_outer_surface_points(dom, probe_n, jitter=True)
                 if probe_pts.shape[0] == 0:
                     slot_mean_res.append(0.0)
@@ -643,6 +638,7 @@ class CollocationSampler:
 
             elif slot_type == "shared":
                 p_entry = state["shared_interfaces"][slot_key]
+                w_az, w_bn, w_ht = self._get_interface_weights(p_entry["domain_a"])
                 probe_pts = self.sample_shared_interface_points(p_entry["domain_a"], p_entry["domain_b"], probe_n, jitter=True)
                 if probe_pts.shape[0] == 0:
                     slot_mean_res.append(0.0)
@@ -719,6 +715,7 @@ class CollocationSampler:
                 entry = state["domains"][slot_key]
                 dom = entry["domain_object"]
                 net_key = resolve_domain_net_key(dom, model)
+                w_az, w_bn, w_ht = self._get_interface_weights(dom)
                 cand_pts = self.sample_domain_outer_surface_points(dom, n_cand, jitter=True)
                 if cand_pts.shape[0] == 0:
                     continue
@@ -736,6 +733,7 @@ class CollocationSampler:
 
             elif slot_type == "shared":
                 p_entry = state["shared_interfaces"][slot_key]
+                w_az, w_bn, w_ht = self._get_interface_weights(p_entry["domain_a"])
                 cand_pts = self.sample_shared_interface_points(p_entry["domain_a"], p_entry["domain_b"], n_cand, jitter=True)
                 if cand_pts.shape[0] == 0:
                     continue

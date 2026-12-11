@@ -1,5 +1,5 @@
 from .training_visualizer import TrainingVisualizer
-from .resolve_domain_net_key import resolve_domain_net_key
+from training_engine.resolve_domain_net_key import resolve_domain_net_key
 from .save_frame import save_frame
 from .generate_gif import generate_gif
 from .generate_mp4 import generate_mp4

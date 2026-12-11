@@ -37,6 +37,11 @@ class MaterialDomain:
         
         self.training_config = SimpleNamespace(
             pde_fading_beta=100.0,
+            pde_weight=1.0,
+            interface_weight=1.0,
+            interface_potential_weight=1.0,
+            interface_bn_weight=1.0,
+            interface_ht_weight=1.0,
             sampling_density_multiplier=1.0,
             number_of_interior_points=2000,
             number_of_surface_points=1200
@@ -98,9 +103,6 @@ class MaterialDomain:
 
     def build_domain(self) -> "MaterialDomain":
         return _build_domain_module.build_domain(self)
-
-    def update_material_domain(self) -> "MaterialDomain":
-        return self.build_domain()
 
     def _compute_constant_bh_curve(self) -> Any:
         return _compute_constant_bh_curve_module.compute_constant_bh_curve(self)
