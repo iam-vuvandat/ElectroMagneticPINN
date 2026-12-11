@@ -210,19 +210,17 @@ def load_checkpoint(pinn_instance, filepath=None):
     with open(path, "rb") as f:
         checkpoint_data = _DeviceUnpickler(f, map_location=target_device).load()
 
-    if "sampler_config" in checkpoint_data:
-        pinn_instance.sampler_config = checkpoint_data["sampler_config"]
-    if "training_config" in checkpoint_data:
-        pinn_instance.training_config = checkpoint_data["training_config"]
-    if "visualization_config" in checkpoint_data:
-        pinn_instance.visualization_config = checkpoint_data[
-            "visualization_config"
-        ]
+    if checkpoint_data.get("sampler_config") is not None:
+        _copy_namespace(checkpoint_data["sampler_config"], pinn_instance.sampler_config)
+    if checkpoint_data.get("training_config") is not None:
+        _copy_namespace(checkpoint_data["training_config"], pinn_instance.training_config)
+    if checkpoint_data.get("visualization_config") is not None:
+        _copy_namespace(checkpoint_data["visualization_config"], pinn_instance.visualization_config)
 
     sim = pinn_instance.simulation_domain_engine_instance
     if sim:
         if "physics_config" in checkpoint_data and checkpoint_data["physics_config"] is not None:
-            sim.physics_config = checkpoint_data["physics_config"]
+            _copy_namespace(checkpoint_data["physics_config"], sim.physics_config)
             sim.clear_scale_cache()
         if "x_boundaries_tuple" in checkpoint_data and checkpoint_data["x_boundaries_tuple"] is not None:
             sim.x_boundaries_tuple = checkpoint_data["x_boundaries_tuple"]
@@ -231,12 +229,12 @@ def load_checkpoint(pinn_instance, filepath=None):
         boundary_obj = getattr(sim, "boundary", None)
         if boundary_obj:
             if checkpoint_data.get("boundary_geometry_config") is not None:
-                boundary_obj.geometry_config = checkpoint_data["boundary_geometry_config"]
+                _copy_namespace(checkpoint_data["boundary_geometry_config"], boundary_obj.geometry_config)
                 boundary_obj.build_boundary()
             if checkpoint_data.get("boundary_physics_config") is not None:
-                boundary_obj.physics_config = checkpoint_data["boundary_physics_config"]
+                _copy_namespace(checkpoint_data["boundary_physics_config"], boundary_obj.physics_config)
             if checkpoint_data.get("boundary_training_config") is not None:
-                boundary_obj.training_config = checkpoint_data["boundary_training_config"]
+                _copy_namespace(checkpoint_data["boundary_training_config"], boundary_obj.training_config)
 
         domains_specs = checkpoint_data.get("domains_specs")
         if domains_specs:
