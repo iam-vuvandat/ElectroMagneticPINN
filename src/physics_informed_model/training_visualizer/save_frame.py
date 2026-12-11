@@ -5,7 +5,6 @@ import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 from matplotlib.colors import LogNorm, Normalize
 from simulation_domain_engine.global_physical_properties_evaluation import VACUUM_RELUCTIVITY
-from training_visualizer.resolve_domain_net_key import resolve_domain_net_key
 
 ANSYS_FEM_HEX_COLORS = [
     '#0000FF', '#0036FF', '#006BFF', '#00A1FF', '#00D7FF',

@@ -1,10 +1,12 @@
+# src/physics_informed_model/training_visualizer/generate_mp4.py
 import os
 import imageio
+
 
 def generate_mp4(visualizer_instance):
     cfg = visualizer_instance.electro_magnetic_pinn.visualization_config
     output_filename = getattr(cfg, 'mp4_filename', 'training_process.mp4')
-    fps = getattr(cfg, 'animation_fps', getattr(cfg, 'gif_fps', 5))
+    fps = getattr(cfg, 'animation_fps', 5)
     codec = getattr(cfg, 'mp4_codec', 'libx264')
     quality = getattr(cfg, 'mp4_quality', 8)
 
@@ -18,5 +20,5 @@ def generate_mp4(visualizer_instance):
         for f in valid_frames:
             writer.append_data(imageio.imread(f))
         writer.close()
-    except Exception as exc:
+    except Exception:
         pass
