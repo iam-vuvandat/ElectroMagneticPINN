@@ -1,8 +1,12 @@
 from simulation_domain_engine.material_domain.material_domain import MaterialDomain
 
+
 def build_background_domain(self, domain_name="background", training_config=None, network_config=None):
     if self.background_domain in self.domains_list:
         self.domains_list.remove(self.background_domain)
+
+    if getattr(self.physics_config, "auto_scale", False):
+        self.apply_auto_scale()
 
     x_min, x_max = self.boundary.geometry_config.x_boundaries_tuple
     y_min, y_max = self.boundary.geometry_config.y_boundaries_tuple

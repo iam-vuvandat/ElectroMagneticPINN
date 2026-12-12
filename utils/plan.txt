@@ -1,175 +1,177 @@
-KẾ HOẠCH TRIỂN KHAI THUẬT TOÁN LẤY MẪU THÍCH NGHI TĂNG DẦN THEO QUỸ ĐIỂM
+================================================================================
 
-(Hybrid RAD Budget-Incremental Sampling cho ElectroMagneticPINN / XPINN)
+KẾ HOẠCH TRIỂN KHAI TÍNH NĂNG AUTO-SCALE (physics_config.auto_scale)
 
 ================================================================================
 
 
 
-1. MỤC TIÊU KỸ THUẬT
+1. MỤC TIÊU
 
---------------------------------------------------------------------------------
+Tự động hóa việc thiết lập miền biên mô phỏng (x_boundaries_tuple, y_boundaries_tuple)
 
-- Kiểm soát chặt chẽ tổng tài nguyên tính toán bằng một quỹ điểm cố định (Q_total, 
+và các hằng số chuẩn hóa không thứ nguyên (scale_L0, scale_H0) khi người dùng bật
 
-  ví dụ: 30,000 điểm) cho toàn bộ mô hình (bao gồm điểm trong miền, mặt phân cách 
+sim_domain.physics_config.auto_scale = True.
 
-  và biên ngoài).
 
-- Khởi tạo ban đầu với tỷ lệ điểm vừa phải (Q_init = r_init * Q_total) và chờ 
 
-  qua giai đoạn định hình khung nghiệm (P epoch) để tránh dồn điểm sai lệch do 
+2. CÔNG THỨC TÍNH TOÁN & QUY TẮC SO SÁNH
 
-  nhiễu khởi tạo ngẫu nhiên.
+- Hộp bao toàn bộ các miền vật liệu (loại trừ background):
 
-- Từ mốc epoch >= P, sau mỗi chu kỳ N epoch, tự động phân bổ thêm M điểm vào các 
+    x_min, x_max, y_min, y_max
 
-  vùng có phần dư vật lý (residual/loss) cao nhằm triệt tiêu nhiễu mật độ từ thông 
+    x_mid = 0.5 * (x_min + x_max)
 
-  |B| ở biên nền và khe hở không khí mà không gây tràn VRAM hay học vẹt.
+    y_mid = 0.5 * (y_min + y_max)
 
+    W_max = max(x_max - x_min, y_max - y_min)
 
 
 
+- Mở rộng hộp biên mô phỏng gấp 1.5 lần (auto_scale_box_factor = 1.5):
 
-2. CÁC THAM SỐ CẤU HÌNH BỔ SUNG (SAMPLER_CONFIG)
+    half_box = 0.5 * 1.5 * W_max = 0.75 * W_max
 
---------------------------------------------------------------------------------
+    x_boundaries_tuple = (x_mid - half_box, x_mid + half_box)
 
-Bổ sung các thuộc tính sau vào cấu hình bộ lấy mẫu (pinn_model.sampler_config):
+    y_boundaries_tuple = (y_mid - half_box, y_mid + half_box)
 
-- enable_budget_incremental_sampling (bool): Bật/tắt chế độ quỹ điểm tăng dần.
+    scale_L0 = half_box = 0.75 * W_max
 
-- total_point_budget (int): Tổng trần số điểm tối đa toàn hệ thống (Q_total = 30000).
 
-- initial_budget_ratio (float): Tỷ lệ quỹ dùng để rải đều ban đầu (r_init = 0.4).
 
-- incremental_start_epoch (int): Ngưỡng epoch bắt đầu kích hoạt bổ sung điểm (P).
+- Ước lượng H0 từ nam châm vĩnh cửu:
 
-- incremental_interval (int): Chu kỳ số epoch thực hiện một lần thêm điểm (N).
+    H0_magnet = 1.5 * max_i(|H_c,i|)
 
-- incremental_step_points (int): Số điểm trích từ quỹ dự trữ mỗi lần (M).
 
-- rad_gamma (float): Số mũ điều chỉnh độ tập trung vào đỉnh phần dư (mặc định 1.0).
 
-- rad_floor_constant (float): Hằng số nền c > 0 chống bẫy kỳ dị tại 12 góc nhọn 
+- Ước lượng H0 từ cuộn dây mang dòng (theo định luật Ampere, hệ số góc 1.25):
 
-  của lõi thép và cuộn dây (mặc định 0.5).
+    P_coil,j = tổng chiều dài các cạnh đa giác outline của miền cuộn dây j
 
-- adaptive_candidate_multiplier (int): Hệ số nhân tạo tập ứng viên dò lỗi (4 - 5x).
+    H0_current = 1.5 * max_j(1.25 * |I_j| / P_coil,j)
 
 
 
+- So sánh tránh xung đột / đếm trùng:
 
+    H0_est = max(H0_magnet, H0_current)
 
-3. LỘ TRÌNH CAN THIỆP MÃ NGUỒN (4 GIAI ĐOẠN)
+    Nếu H0_est > 0:
 
---------------------------------------------------------------------------------
+        scale_H0 = H0_est
 
+    Ngược lại (bài toán không nguồn):
 
+        Giữ nguyên scale_H0 mặc định để tránh lỗi chia cho 0.
 
-Giai đoạn 1: Mở rộng lớp cấu hình bộ lấy mẫu (SamplerConfig)
 
-- Khai báo đầy đủ 9 tham số trên kèm kiểm tra tính hợp lệ (0 < r_init <= 1, 
 
-  P >= 0, N > 0, M > 0).
+3. CÁC BƯỚC TRIỂN KHAI CHI TIẾT
 
-- Thiết lập cơ chế phân bổ tỷ trọng quỹ điểm giữa các nhóm: background, iron_bar, 
 
-  coils (left/right) và boundary (nếu dùng soft_loss) dựa trên diện tích/chu vi 
 
-  hoặc tỷ trọng do người dùng chỉ định.
+[BƯỚC 1] Cập nhật cấu hình mặc định trong SimulationDomain
 
+- File: src/physics_informed_model/simulation_domain_engine/simulation_domain.py
 
+- Vị trí: SimulationDomain.__init__ -> self.physics_config
 
-Giai đoạn 2: Xây dựng bộ đệm bộ nhớ tĩnh & Bộ đánh giá phần dư (Sampler Engine)
+- Chi tiết:
 
-- Cấp phát trước (pre-allocate) tensor tọa độ trên GPU với kích thước tối đa 
+  * Thêm auto_scale: bool = False
 
-  tương ứng Q_total và quản lý qua biến con trỏ current_active_points để tránh 
+  * Thêm auto_scale_box_factor: float = 1.5
 
-  phân mảnh VRAM do nối tensor (torch.cat) nhiều lần.
+  * Thêm auto_scale_field_factor: float = 1.5
 
-- Xây dựng hàm evaluate_candidate_residuals():
+  * Giữ nguyên scale_L0, scale_H0, scale_nu0 làm giá trị mặc định dự phòng.
 
-  + Sinh tập điểm ứng viên dày đặc (M_k * candidate_multiplier) trên từng miền.
 
-  + Tính độ lớn phần dư cục bộ |r(x)| cho từng loại điểm:
 
-    * Điểm trong miền (interior): |div(nu* * grad(Az*)) + Jz*|
+[BƯỚC 2] Xây dựng module tính toán auto-scale độc lập
 
-    * Điểm mặt phân cách (surface): w_A*|dAz*| + w_Bn*|dBn*| + w_Ht*|dHt*|
+- File mới: src/physics_informed_model/simulation_domain_engine/compute_auto_scale.py
 
-    * Điểm biên ngoài (boundary): |Az* - Az_bc*|
+- Hàm: compute_auto_scale(simulation_domain_instance)
 
-  + Giải phóng ngay đồ thị đạo hàm tạm sau khi tính xong |r(x)|.
+- Chi tiết:
 
-- Xây dựng hàm sample_incremental_rad_points():
+  * Quét tất cả các miền trong domains_list (bỏ qua domain_name == 'background').
 
-  + Tính xác suất chọn: P_i ~ (|r_i|^gamma / mean(|r|^gamma)) + c.
+  * Trích xuất tọa độ đỉnh từ geometry_config.outline (hoặc outline_tensor) để tìm
 
-  + Rút M_k điểm không hoàn lại bằng torch.multinomial() và ghi vào vùng nhớ 
+    x_min, x_max, y_min, y_max toàn cục.
 
-    trống kế tiếp của bộ đệm hoạt động.
+  * Tính toán và gán lại x_boundaries_tuple, y_boundaries_tuple, đồng bộ sang
 
+    boundary.geometry_config và gán physics_config.scale_L0.
 
+  * Duyệt qua từng miền vật liệu:
 
-Giai đoạn 3: Tích hợp vào vòng lặp huấn luyện (Training Engine)
+      - Lấy domain.coercive_magnitude để cập nhật H0_magnet.
 
-- Giai đoạn khởi động (0 <= epoch < P): Huấn luyện trên tập Q_init điểm rải 
+      - Nếu domain.physics_config.current != 0: tính chu vi P_coil từ các cạnh của
 
-  đều; giữ nguyên cơ chế tái lấy mẫu đều định kỳ (nếu bật) để ngăn học vẹt 
+        outline, tính 1.25 * |I| / P_coil để cập nhật H0_current.
 
-  trên mạng Fourier Features.
+  * So sánh max(H0_magnet, H0_current) và cập nhật physics_config.scale_H0.
 
-- Giai đoạn tăng dần (epoch >= P và (epoch - P) % N == 0):
+  * In log thông số auto-scale ra console để người dùng kiểm tra.
 
-  + Kiểm tra nếu current_active_points < Q_total:
 
-    * Tính gói điểm thực tế: step_M = min(M, Q_total - current_active_points).
 
-    * Phân chia step_M theo tỷ trọng loss hiện tại của từng miền (ưu tiên miền 
+[BƯỚC 3] Tích hợp vào quy trình dựng miền nền (Background Domain)
 
-      đang có phần dư cao nhất).
+- File: src/physics_informed_model/simulation_domain_engine/simulation_domain.py
 
-    * Gọi hàm rút mẫu RAD và cập nhật bộ đếm điểm hiển thị.
+- Chi tiết:
 
-- Giai đoạn hội tụ sâu (current_active_points == Q_total): Khóa tập điểm tối đa 
+  * Thêm phương thức apply_auto_scale(self) gọi compute_auto_scale(self).
 
-  và tiếp tục tối ưu cho đến hết số epoch Adam.
+  * Trong build_background_domain(): nếu physics_config.auto_scale == True, tự động
 
+    gọi self.apply_auto_scale() trước khi tạo đa giác khung bao cho background_domain
 
+    và trước khi cập nhật boundary.
 
-Giai đoạn 4: Cập nhật script chạy thử nghiệm (dual_coil_iron_bar_test)
 
-- Kích hoạt cờ enable_budget_incremental_sampling = True.
 
-- Cấu hình bộ tham số thử nghiệm chuẩn: Q_total = 30000, r_init = 0.4 (12000 điểm 
+[BƯỚC 4] Đồng bộ với luồng khởi tạo hệ thống PINN
 
-  khởi tạo), P = 2000, N = 200, M = 1000.
+- File: src/physics_informed_model/electro_magnetic_pinn_engine/build_system.py
 
-- Bổ sung hiển thị phân bố điểm mới được bơm thêm lên biểu đồ Collocation point 
+- Hàm: _build_system(pinn_instance)
 
-  để kiểm chứng trực quan sự tập trung điểm vào vùng biên nền và khe hở từ.
+- Chi tiết:
 
+  * Đảm bảo nếu physics_config.auto_scale == True thì apply_auto_scale() đã hoàn tất
 
+    trước khi khởi tạo CollocationSampler, XPINNArchitecture, MaxwellPDELoss và
 
+    InterfaceLoss (để các thành phần này nhận đúng L0, H0, A0 mới).
 
 
-4. TIÊU CHÍ KIỂM THỬ & NGHIỆM THU
 
---------------------------------------------------------------------------------
+[BƯỚC 5] Kiểm thử xác nhận (4 kịch bản)
 
-1. Tính bảo toàn quỹ điểm: Tổng số điểm hoạt động ở cuối quá trình huấn luyện 
+- Kịch bản A (Chỉ có cuộn dây): Lõi thép kín + 1 cuộn dây 600 A -> kiểm tra
 
-   phải bằng chính xác Q_total (30,000 điểm), không vượt trần.
+  x_boundaries, scale_L0 và scale_H0 = 1.5 * 1.25 * |I| / P_coil.
 
-2. Tính ổn định bộ nhớ & tốc độ: Thời gian mỗi epoch không tăng đột biến và 
+- Kịch bản B (Chỉ có nam châm): Bài toán TEAM 25 / động cơ PM -> kiểm tra
 
-   không phát sinh lỗi CUDA Out-Of-Memory khi bơm điểm.
+  scale_H0 = 1.5 * Hc.
 
-3. Chất lượng vật lý: Biểu đồ |B| map ở bước cuối (Step 10000) sạch nhiễu gợn 
+- Kịch bản C (Hỗn hợp nam châm + cuộn dây): Kiểm tra phép lấy max(H0_magnet, H0_current)
 
-   sóng tại biên background; PDE residual map giảm đồng đều ở cả vùng không khí 
+  và đảm bảo không cộng trùng nhánh dây đi-về.
 
-   ngoại vi lẫn khe hở giữa lõi thép và hai cuộn dây.
+- Kịch bản D (Miền không nguồn): I = 0, Hc = 0 -> kiểm tra cơ chế fallback về
+
+  scale_L0, scale_H0 mặc định không gây lỗi chia cho 0.
+
+================================================================================

@@ -11,6 +11,7 @@ from simulation_domain_engine.global_physical_properties_evaluation import (
     evaluate_global_physical_properties,
     VACUUM_RELUCTIVITY
 )
+from simulation_domain_engine.compute_auto_scale import compute_auto_scale
 
 from simulation_domain_engine import set_boundary as _set_boundary_fn
 from simulation_domain_engine import validate_non_overlapping_domains as _validate_domains_fn
@@ -33,6 +34,10 @@ class SimulationDomain:
         self.material_data = MaterialData()
 
         self.physics_config = SimpleNamespace(
+            auto_scale=False,
+            auto_scale_box_factor=1.5,
+            auto_scale_field_factor=1.5,
+            auto_scale_corner_factor=1.25,
             scale_L0=0.1,
             scale_H0=800000.0,
             scale_nu0=VACUUM_RELUCTIVITY,
@@ -70,6 +75,9 @@ class SimulationDomain:
     def clear_scale_cache(self) -> None:
         self.__dict__.pop('A0', None)
         self.__dict__.pop('B0', None)
+
+    def apply_auto_scale(self) -> "SimulationDomain":
+        return compute_auto_scale(self)
 
     @property
     def x_boundaries_tuple(self) -> Tuple[float, float]:

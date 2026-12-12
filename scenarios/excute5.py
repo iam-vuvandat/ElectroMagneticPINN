@@ -54,12 +54,10 @@ print("[1/4] PINN MODEL & SINGLE-COIL WITH CLOSED SQUARE IRON CORE GEOMETRY SETU
 pinn_model = ElectroMagneticPINN()
 sim_domain = pinn_model.simulation_domain_engine_instance
 
-sim_domain.physics_config.scale_L0 = 0.12
-sim_domain.physics_config.scale_H0 = 15000.0
-sim_domain.physics_config.scale_nu0 = 795774.715459
+sim_domain.physics_config.auto_scale = True
+sim_domain.physics_config.auto_scale_box_factor = 1.5
+sim_domain.physics_config.auto_scale_field_factor = 1.5
 sim_domain.physics_config.allow_overlapping_domains = False
-sim_domain.x_boundaries_tuple = (-0.12, 0.12)
-sim_domain.y_boundaries_tuple = (-0.12, 0.12)
 
 sim_domain.boundary.physics_config.enforce_method = "soft_loss"
 sim_domain.boundary.physics_config.potential_value = 0.0
