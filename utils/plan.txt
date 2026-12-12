@@ -1,6 +1,8 @@
 ================================================================================
 
-KẾ HOẠCH TRIỂN KHAI TÍNH NĂNG AUTO-SCALE (physics_config.auto_scale)
+KẾ HOẠCH TRIỂN KHAI: ĐÁNH GIÁ HỘI TỤ L2 VÀ DỪNG SỚM CHO BỘ TỐI ƯU ADAM
+
+Dự án: ElectroMagneticPINN (XPINN-FPI)
 
 ================================================================================
 
@@ -8,170 +10,252 @@ KẾ HOẠCH TRIỂN KHAI TÍNH NĂNG AUTO-SCALE (physics_config.auto_scale)
 
 1. MỤC TIÊU
 
-Tự động hóa việc thiết lập miền biên mô phỏng (x_boundaries_tuple, y_boundaries_tuple)
+--------------------------------------------------------------------------------
 
-và các hằng số chuẩn hóa không thứ nguyên (scale_L0, scale_H0) khi người dùng bật
+- Bổ sung cơ chế đánh giá độ ổn định nghiệm trường (thế từ vectơ Az và mật độ từ
 
-sim_domain.physics_config.auto_scale = True.
+  thông B) theo sai số tương đối L2 sau mỗi chu kỳ N epoch (mặc định 1000 epoch)
 
+  trong các giai đoạn huấn luyện bằng Adam (Stage 1A Warm-up và Adam con bên
 
+  trong từng bước FPI Stage 1B).
 
-2. CÔNG THỨC TÍNH TOÁN & QUY TẮC SO SÁNH
+- Kích hoạt dừng sớm (Early Stopping) giai đoạn Adam hiện tại ngay khi nghiệm
 
-- Hộp bao toàn bộ các miền vật liệu (loại trừ background):
+  trường đạt độ ổn định dưới ngưỡng cho phép, giúp rút ngắn thời gian chạy
 
-    x_min, x_max, y_min, y_max
+  Warm-up dư thừa hoặc chuyển nhanh sang bước lặp FPI tiếp theo để cập nhật
 
-    x_mid = 0.5 * (x_min + x_max)
+  độ từ kháng phi tuyến Net_nu.
 
-    y_mid = 0.5 * (y_min + y_max)
+- Khắc phục đồng thời lỗi thiếu import `resolve_domain_net_key` trong tệp
 
-    W_max = max(x_max - x_min, y_max - y_min)
+  `training_visualizer/save_frame.py`.
 
 
 
-- Mở rộng hộp biên mô phỏng gấp 1.5 lần (auto_scale_box_factor = 1.5):
+2. CƠ SỞ TOÁN HỌC & CƠ CHẾ HOẠT ĐỘNG
 
-    half_box = 0.5 * 1.5 * W_max = 0.75 * W_max
+--------------------------------------------------------------------------------
 
-    x_boundaries_tuple = (x_mid - half_box, x_mid + half_box)
+2.1. Tập điểm đánh giá cố định (Fixed Evaluation Grid / Points)
 
-    y_boundaries_tuple = (y_mid - half_box, y_mid + half_box)
+- Khởi tạo một tập điểm kiểm tra độc lập và cố định cho toàn bộ các miền (bao
 
-    scale_L0 = half_box = 0.75 * W_max
+  gồm cả miền nền `background` và các miền vật liệu con), tách biệt hoàn toàn
 
+  với tập điểm collocation thay đổi theo RAD / Dynamic Resampling.
 
+- Đảm bảo phép đo L2 phản ánh đúng sự biến thiên của hàm nghiệm mạng nơ-ron,
 
-- Ước lượng H0 từ nam châm vĩnh cửu:
+  không bị nhiễu do thay đổi vị trí điểm lấy mẫu.
 
-    H0_magnet = 1.5 * max_i(|H_c,i|)
 
 
+2.2. Công thức tính sai số tương đối L2 theo chu kỳ
 
-- Ước lượng H0 từ cuộn dây mang dòng (theo định luật Ampere, hệ số góc 1.25):
+- Tại các mốc epoch t = k * adam_l2_eval_interval (ví dụ: 1000, 2000, 3000...):
 
-    P_coil,j = tổng chiều dài các cạnh đa giác outline của miền cuộn dây j
+  + Tính trường chuẩn hóa hiện tại: Az*(t) và B*(t) = (Bx*(t), By*(t)).
 
-    H0_current = 1.5 * max_j(1.25 * |I_j| / P_coil,j)
+  + So sánh với mốc đánh giá liền trước đó (t_prev = t - 1000):
 
 
 
-- So sánh tránh xung đột / đếm trùng:
+      RelL2(Az) = || Az*(t) - Az*(t_prev) ||_2 / ( || Az*(t_prev) ||_2 + eps )
 
-    H0_est = max(H0_magnet, H0_current)
+      RelL2(B)  = || B*(t)  - B*(t_prev)  ||_2 / ( || B*(t_prev)  ||_2 + eps )
 
-    Nếu H0_est > 0:
 
-        scale_H0 = H0_est
 
-    Ngược lại (bài toán không nguồn):
+  + Tính giá trị lớn nhất trên toàn bộ các miền (GLOBAL MAX) cũng như từng miền
 
-        Giữ nguyên scale_H0 mặc định để tránh lỗi chia cho 0.
+    riêng lẻ (đặc biệt theo dõi sát các miền lõi thép phi tuyến).
 
 
 
-3. CÁC BƯỚC TRIỂN KHAI CHI TIẾT
+2.3. Quy tắc dừng sớm (Early Stopping Rule)
 
+- Mốc đánh giá đầu tiên (ví dụ epoch 1000) ghi nhận trạng thái tham chiếu ban
 
+  đầu (hoặc so với mốc t=0 nếu bật tùy chọn).
 
-[BƯỚC 1] Cập nhật cấu hình mặc định trong SimulationDomain
+- Từ lần đánh giá thứ 2 trở đi:
 
-- File: src/physics_informed_model/simulation_domain_engine/simulation_domain.py
+  + Nếu metric được chọn (`RelL2(B)` hoặc `RelL2(Az)`) < `adam_l2_tolerance`:
 
-- Vị trí: SimulationDomain.__init__ -> self.physics_config
+    tăng bộ đếm `patience_counter += 1`.
 
-- Chi tiết:
+  + Ngược lại: đặt lại `patience_counter = 0`.
 
-  * Thêm auto_scale: bool = False
+  + Khi `patience_counter >= adam_l2_patience`: dừng vòng lặp `train_adam` hiện
 
-  * Thêm auto_scale_box_factor: float = 1.5
+    tại và ghi rõ lý do dừng (`stop_reason`).
 
-  * Thêm auto_scale_field_factor: float = 1.5
+- Khi chuyển sang vòng lặp Adam mới (ví dụ từ Stage 1A sang Stage 1B, hoặc giữa
 
-  * Giữ nguyên scale_L0, scale_H0, scale_nu0 làm giá trị mặc định dự phòng.
+  các bước FPI ngoại), gọi `reset_anchors()` để làm mới mốc tham chiếu và bộ
 
+  đếm patience.
 
 
-[BƯỚC 2] Xây dựng module tính toán auto-scale độc lập
 
-- File mới: src/physics_informed_model/simulation_domain_engine/compute_auto_scale.py
+3. DANH SÁCH THAM SỐ CẤU HÌNH MỚI (training_config)
 
-- Hàm: compute_auto_scale(simulation_domain_instance)
+--------------------------------------------------------------------------------
 
-- Chi tiết:
+Bổ sung vào `self.training_config` trong `electro_magnetic_pinn.py`:
 
-  * Quét tất cả các miền trong domains_list (bỏ qua domain_name == 'background').
+- enable_adam_l2_evaluation       : bool  = True    # Bật/tắt đánh giá L2 định kỳ
 
-  * Trích xuất tọa độ đỉnh từ geometry_config.outline (hoặc outline_tensor) để tìm
+- adam_l2_eval_interval           : int   = 1000    # Chu kỳ số epoch đánh giá
 
-    x_min, x_max, y_min, y_max toàn cục.
+- adam_l2_eval_points_per_domain  : int   = 2000    # Số điểm cố định mỗi miền
 
-  * Tính toán và gán lại x_boundaries_tuple, y_boundaries_tuple, đồng bộ sang
+- adam_l2_metric                  : str   = "B"     # "B" | "Az" | "both"
 
-    boundary.geometry_config và gán physics_config.scale_L0.
+- adam_l2_tolerance               : float = 1e-3    # Ngưỡng dừng tương đối L2
 
-  * Duyệt qua từng miền vật liệu:
+- adam_l2_patience                : int   = 1       # Số chu kỳ liên tiếp đạt ngưỡng
 
-      - Lấy domain.coercive_magnitude để cập nhật H0_magnet.
+- adam_l2_eval_initial_snapshot   : bool  = False   # Có lấy mốc ngay tại epoch 0 hay không
 
-      - Nếu domain.physics_config.current != 0: tính chu vi P_coil từ các cạnh của
 
-        outline, tính 1.25 * |I| / P_coil để cập nhật H0_current.
 
-  * So sánh max(H0_magnet, H0_current) và cập nhật physics_config.scale_H0.
+4. CÁC TỆP MÃ NGUỒN CẦN TẠO MỚI VÀ CHỈNH SỬA
 
-  * In log thông số auto-scale ra console để người dùng kiểm tra.
+--------------------------------------------------------------------------------
 
+[Bước 1] Tạo tệp mới:
 
+  src/physics_informed_model/training_engine/adam_convergence_tracker.py
 
-[BƯỚC 3] Tích hợp vào quy trình dựng miền nền (Background Domain)
+  - Xây dựng lớp `AdamConvergenceTracker`:
 
-- File: src/physics_informed_model/simulation_domain_engine/simulation_domain.py
+    + `initialize()`: Lấy mẫu cố định bằng `CollocationSampler` cho từng miền
 
-- Chi tiết:
+      (cả `background` và các `MaterialDomain`), lưu trên thiết bị tính toán.
 
-  * Thêm phương thức apply_auto_scale(self) gọi compute_auto_scale(self).
+    + `reset_anchors()`: Xóa mốc nghiệm cũ (`prev_az`, `prev_b`) và đặt lại
 
-  * Trong build_background_domain(): nếu physics_config.auto_scale == True, tự động
+      `patience_counter = 0` mỗi khi bắt đầu giai đoạn Adam mới.
 
-    gọi self.apply_auto_scale() trước khi tạo đa giác khung bao cho background_domain
+    + `evaluate_step(global_step, stage_epoch)`:
 
-    và trước khi cập nhật boundary.
+      * Chuyển mô hình sang `eval()`, bật `requires_grad_(True)` tạm thời để
 
+        tính đạo hàm bậc nhất suy ra Bx*, By*, sau đó khôi phục `model.train()`.
 
+      * Tính `rel_l2_az` và `rel_l2_b` cho từng miền và giá trị cực đại toàn cục.
 
-[BƯỚC 4] Đồng bộ với luồng khởi tạo hệ thống PINN
+      * Lưu vào `self.history` và in log chi tiết ra console.
 
-- File: src/physics_informed_model/electro_magnetic_pinn_engine/build_system.py
+      * Trả về `(should_stop, metric_value, per_domain_metrics)`.
 
-- Hàm: _build_system(pinn_instance)
+    + `state_dict()` / `load_state_dict()`: Hỗ trợ lưu và khôi phục trọn vẹn
 
-- Chi tiết:
+      trạng thái tracker trong checkpoint `.pkl`.
 
-  * Đảm bảo nếu physics_config.auto_scale == True thì apply_auto_scale() đã hoàn tất
 
-    trước khi khởi tạo CollocationSampler, XPINNArchitecture, MaxwellPDELoss và
 
-    InterfaceLoss (để các thành phần này nhận đúng L0, H0, A0 mới).
+[Bước 2] Cập nhật:
 
+  src/physics_informed_model/training_engine/__init__.py
 
+  - Export thêm `AdamConvergenceTracker` vào `__all__`.
 
-[BƯỚC 5] Kiểm thử xác nhận (4 kịch bản)
 
-- Kịch bản A (Chỉ có cuộn dây): Lõi thép kín + 1 cuộn dây 600 A -> kiểm tra
 
-  x_boundaries, scale_L0 và scale_H0 = 1.5 * 1.25 * |I| / P_coil.
+[Bước 3] Cập nhật:
 
-- Kịch bản B (Chỉ có nam châm): Bài toán TEAM 25 / động cơ PM -> kiểm tra
+  src/physics_informed_model/electro_magnetic_pinn.py
 
-  scale_H0 = 1.5 * Hc.
+  - Thêm các tham số `enable_adam_l2_evaluation`, `adam_l2_eval_interval`,
 
-- Kịch bản C (Hỗn hợp nam châm + cuộn dây): Kiểm tra phép lấy max(H0_magnet, H0_current)
+    `adam_l2_eval_points_per_domain`, `adam_l2_metric`, `adam_l2_tolerance`,
 
-  và đảm bảo không cộng trùng nhánh dây đi-về.
+    `adam_l2_patience`, `adam_l2_eval_initial_snapshot` vào `self.training_config`.
 
-- Kịch bản D (Miền không nguồn): I = 0, Hc = 0 -> kiểm tra cơ chế fallback về
 
-  scale_L0, scale_H0 mặc định không gây lỗi chia cho 0.
+
+[Bước 4] Cập nhật:
+
+  src/physics_informed_model/training_engine/training_manager.py
+
+  - Khởi tạo `self.adam_tracker = AdamConvergenceTracker(...)` trong `__init__`
+
+    khi `enable_adam_l2_evaluation = True`.
+
+
+
+[Bước 5] Cập nhật:
+
+  src/physics_informed_model/training_engine/train_adam.py
+
+  - Gọi `adam_tracker.reset_anchors()` khi bắt đầu `train_adam`.
+
+  - Tại mỗi mốc `(epoch + 1) % adam_l2_eval_interval == 0`:
+
+    + Gọi `adam_tracker.evaluate_step(...)`.
+
+    + Nếu `should_stop == True`: cập nhật `stop_reason`, lưu frame cuối (nếu
+
+      bật visualizer) và thực hiện `break` thoát khỏi vòng lặp Adam.
+
+
+
+[Bước 6] Cập nhật:
+
+  src/physics_informed_model/electro_magnetic_pinn_engine/execute_training_process.py
+
+  - Đảm bảo khởi tạo `tm.adam_tracker` trước Stage 1A và Stage 1B.
+
+
+
+[Bước 7] Cập nhật:
+
+  src/physics_informed_model/checkpoint_engine/save_checkpoint.py & load_checkpoint.py
+
+  - Lưu và khôi phục khóa `"adam_tracker_state_dict"` để hỗ trợ tiếp tục huấn
+
+    luyện (resume) mà không mất lịch sử hội tụ L2.
+
+
+
+[Bước 8] Sửa lỗi nóng (Hotfix):
+
+  src/physics_informed_model/training_visualizer/save_frame.py
+
+  - Bổ sung dòng `from training_engine.resolve_domain_net_key import resolve_domain_net_key`
+
+    ở đầu tệp để khắc phục lỗi `NameError` tại epoch 1000.
+
+
+
+5. KẾ HOẠCH KIỂM THỬ & XÁC MINH
+
+--------------------------------------------------------------------------------
+
+- Chạy lại kịch bản bài toán máy biến áp 1 pha lõi EI (`excute6.py`) với cấu
+
+  hình `adam_l2_eval_interval = 1000`:
+
+  1. Kiểm tra log in ra tại các mốc Epoch 1000, 2000, 3000... hiển thị đầy đủ
+
+     `Adam_RelL2(Az)` và `Adam_RelL2(B)` theo từng miền và toàn cục.
+
+  2. Kiểm tra `save_frame.py` xuất khung hình tại Epoch 1000 thành công không
+
+     còn lỗi `NameError`.
+
+  3. Kiểm tra khi đặt `adam_l2_tolerance = 1e-2` (ngưỡng cao để test nhanh),
+
+     Stage 1A tự động dừng sớm trước 15000 epoch và chuyển mượt sang Stage 1B
+
+     (FPI Outer Loop 1/5).
+
+  4. Kiểm tra `save_checkpoint` và `load_checkpoint` hoạt động bình thường với
+
+     trường trạng thái mới.
 
 ================================================================================

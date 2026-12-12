@@ -11,7 +11,7 @@ from training_engine.train_lbfgs import train_lbfgs
 from training_engine.relobralo_balancer import ReLoBRaLoBalancer
 from training_engine.curriculum_scheduler import CurriculumWeightScheduler
 from training_engine.fpi_convergence_tracker import FPIConvergenceTracker
-
+from training_engine.adam_convergence_tracker import AdamConvergenceTracker
 
 class TrainingManager:
     def __init__(self, electro_magnetic_pinn):
@@ -85,6 +85,18 @@ class TrainingManager:
         self.global_step = 0
         self.current_fpi_step = 0
 
+        self.enable_adam_l2_evaluation = bool(getattr(t_cfg, 'enable_adam_l2_evaluation', True))
+        self.adam_tracker = None
+        if self.enable_adam_l2_evaluation:
+            self.adam_tracker = AdamConvergenceTracker(
+                electro_magnetic_pinn=self.electro_magnetic_pinn,
+                points_per_domain=int(getattr(t_cfg, 'adam_l2_eval_points_per_domain', 2000)),
+                metric=str(getattr(t_cfg, 'adam_l2_metric', 'B')),
+                tolerance=float(getattr(t_cfg, 'adam_l2_tolerance', 1e-3)),
+                patience=int(getattr(t_cfg, 'adam_l2_patience', 1)),
+                eval_initial_snapshot=bool(getattr(t_cfg, 'adam_l2_eval_initial_snapshot', False))
+            )
+    
     @property
     def model(self):
         return self.electro_magnetic_pinn.pinn_architecture_instance

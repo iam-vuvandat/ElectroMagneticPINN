@@ -77,6 +77,16 @@ def save_checkpoint(pinn_instance, filepath=None):
         "optimizer_adam_state_dict": (
             tm.optimizer_adam.state_dict() if tm and tm.optimizer_adam else None
         ),
+        "fpi_tracker_state_dict": (
+            tm.fpi_tracker.state_dict()
+            if tm and getattr(tm, "fpi_tracker", None)
+            else None
+        ),
+        "adam_tracker_state_dict": (
+            tm.adam_tracker.state_dict()
+            if tm and getattr(tm, "adam_tracker", None)
+            else None
+        ),
         "optimizer_lbfgs_state_dict": (
             tm.optimizer_lbfgs.state_dict()
             if tm and tm.optimizer_lbfgs

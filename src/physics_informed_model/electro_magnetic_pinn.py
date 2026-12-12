@@ -63,6 +63,14 @@ class ElectroMagneticPINN:
             number_of_adam_epochs=2500,
             target_loss_threshold=1e-5,
 
+            enable_adam_l2_evaluation=True,
+            adam_l2_eval_interval=1000,
+            adam_l2_eval_points_per_domain=2000,
+            adam_l2_metric="B",
+            adam_l2_tolerance=1e-3,
+            adam_l2_patience=1,
+            adam_l2_eval_initial_snapshot=False,
+
             fpi_outer_iterations=10,
             fpi_initial_alpha_damping=1.0,
             fpi_alpha_damping=0.3,

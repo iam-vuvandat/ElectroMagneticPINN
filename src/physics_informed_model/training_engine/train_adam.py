@@ -42,6 +42,19 @@ def train_adam(
         getattr(training_manager_instance, 'target_loss_threshold', None)
     )
 
+    enable_adam_l2 = bool(getattr(t_cfg, 'enable_adam_l2_evaluation', True))
+    adam_eval_interval = max(int(getattr(t_cfg, 'adam_l2_eval_interval', 1000)), 1)
+    adam_tracker = getattr(training_manager_instance, 'adam_tracker', None)
+    if adam_tracker is not None and enable_adam_l2:
+        adam_tracker.points_per_domain = int(getattr(t_cfg, 'adam_l2_eval_points_per_domain', adam_tracker.points_per_domain))
+        adam_tracker.metric = str(getattr(t_cfg, 'adam_l2_metric', adam_tracker.metric)).lower()
+        adam_tracker.tolerance = float(getattr(t_cfg, 'adam_l2_tolerance', adam_tracker.tolerance))
+        adam_tracker.patience = max(int(getattr(t_cfg, 'adam_l2_patience', adam_tracker.patience)), 1)
+        adam_tracker.eval_initial_snapshot = bool(getattr(t_cfg, 'adam_l2_eval_initial_snapshot', adam_tracker.eval_initial_snapshot))
+        if not adam_tracker.eval_points:
+            adam_tracker.initialize()
+        adam_tracker.reset_anchors(record_initial=adam_tracker.eval_initial_snapshot)
+
     for param_group in training_manager_instance.optimizer_adam.param_groups:
         param_group['initial_lr'] = base_lr
         param_group['lr'] = base_lr
@@ -160,8 +173,18 @@ def train_adam(
                     f"Time = {epoch_elapsed * 1000.0:.2f}ms"
                 )
 
+        l2_should_stop = False
+        l2_metric_val = None
+        if adam_tracker is not None and enable_adam_l2 and (epoch + 1) % adam_eval_interval == 0:
+            l2_should_stop, l2_metric_val, _ = adam_tracker.evaluate_step(
+                global_step=training_manager_instance.global_step,
+                stage_epoch=epoch + 1
+            )
+
         if training_manager_instance.visualizer and (
-            (epoch + 1) % training_manager_instance.visualizer_update_interval == 0 or reached_target
+            (epoch + 1) % training_manager_instance.visualizer_update_interval == 0
+            or reached_target
+            or l2_should_stop
         ):
             training_manager_instance.visualizer.save_frame(
                 training_manager_instance.global_step,
@@ -173,6 +196,14 @@ def train_adam(
 
         if reached_target:
             stop_reason = f"Early stop at epoch {epoch + 1}: Total loss ({current_loss_value:.4e}) <= target_loss_threshold ({float(target_loss_threshold):.4e})."
+            break
+
+        if l2_should_stop:
+            stop_reason = (
+                f"Early stop at epoch {epoch + 1}: Adam RelL2({adam_tracker.metric}) = "
+                f"{l2_metric_val:.4e} < {adam_tracker.tolerance:.4e} "
+                f"for {adam_tracker.patience} evaluation(s)."
+            )
             break
 
     print(f"[*] ADAM FINISHED. Reason: {stop_reason}")
