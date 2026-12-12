@@ -200,7 +200,7 @@ iron_core.training_config.pde_weight = 1.0
 iron_core.training_config.pde_fading_beta = 0.0
 iron_core.training_config.sampling_density_multiplier = 1.0
 iron_core.training_config.number_of_interior_points = 4000
-iron_core.training_config.number_of_surface_points = 5000
+iron_core.training_config.number_of_surface_points = 10000
 
 iron_core.network_config.hidden_layers = 4
 iron_core.network_config.hidden_neurons = 64
