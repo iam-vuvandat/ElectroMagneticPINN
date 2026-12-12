@@ -11,7 +11,7 @@ from simulation_domain_engine.global_physical_properties_evaluation import (
     evaluate_global_physical_properties,
     VACUUM_RELUCTIVITY
 )
-from simulation_domain_engine.compute_auto_scale import compute_auto_scale
+from training_engine.compute_auto_scale import compute_auto_scale
 
 from simulation_domain_engine import set_boundary as _set_boundary_fn
 from simulation_domain_engine import validate_non_overlapping_domains as _validate_domains_fn
