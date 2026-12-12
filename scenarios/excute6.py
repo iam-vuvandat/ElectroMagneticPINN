@@ -196,7 +196,7 @@ iron_core.physics_config.coercive = [0.0, 0.0]
 iron_core.physics_config.current = 0.0
 iron_core.physics_config.is_nonlinear = True
 
-iron_core.training_config.pde_weight = 5000.0
+iron_core.training_config.pde_weight = 1.0
 iron_core.training_config.pde_fading_beta = 0.0
 iron_core.training_config.sampling_density_multiplier = 1.0
 iron_core.training_config.number_of_interior_points = 4000
@@ -234,7 +234,7 @@ for w_name, w_outline, w_hole in window_air_specs:
     win_air.physics_config.current = 0.0
     win_air.physics_config.is_nonlinear = False
 
-    win_air.training_config.pde_weight = 1e-3
+    win_air.training_config.pde_weight = 1.0
     win_air.training_config.pde_fading_beta = 0.0
     win_air.training_config.sampling_density_multiplier = 1.0
     win_air.training_config.number_of_interior_points = 1200
@@ -264,7 +264,7 @@ for c_name, c_outline, c_current in primary_specs:
     coil_dom.physics_config.current = c_current
     coil_dom.physics_config.is_nonlinear = False
 
-    coil_dom.training_config.pde_weight = 1e-3
+    coil_dom.training_config.pde_weight = 1.0
     coil_dom.training_config.pde_fading_beta = 0.0
     coil_dom.training_config.sampling_density_multiplier = 1.0
     coil_dom.training_config.number_of_interior_points = 800
@@ -280,7 +280,7 @@ for c_name, c_outline, c_current in primary_specs:
     print(f"[*] {c_name} area: {coil_dom.section_area:.6e} m^2 | Jz: {coil_dom.current_density:.6e} A/m^2")
 
 bg_training_cfg = SimpleNamespace(
-    pde_weight=1e-3,
+    pde_weight=1.0,
     pde_fading_beta=0.0,
     sampling_density_multiplier=1.0,
     number_of_interior_points=9000,
