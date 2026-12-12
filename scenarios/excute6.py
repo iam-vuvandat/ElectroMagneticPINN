@@ -140,7 +140,7 @@ pinn_model.training_config.relobralo_rho = 0.999
 pinn_model.training_config.relobralo_temperature = 1.0
 
 pinn_model.training_config.enable_linear_warmup_stage = True
-pinn_model.training_config.enable_nonlinear_adaptation_stage = True
+pinn_model.training_config.enable_nonlinear_adaptation_stage = False
 pinn_model.training_config.enable_lbfgs_refinement_stage = False
 
 pinn_model.training_config.enable_lbfgs_after_warmup = False
@@ -152,24 +152,24 @@ pinn_model.training_config.lbfgs_fpi_step_iterations = 0
 epochs_warmup_target = 15000
 fpi_iterations = 5
 epochs_per_fpi = 5000
-total_adam_epochs = epochs_warmup_target + fpi_iterations * epochs_per_fpi
+total_adam_epochs = epochs_warmup_target
 
 pinn_model.training_config.fpi_outer_iterations = fpi_iterations
 pinn_model.training_config.fpi_initial_alpha_damping = 0.5
 pinn_model.training_config.fpi_alpha_damping = 0.5
 pinn_model.training_config.fpi_tolerance = 1e-6
-pinn_model.training_config.enable_fpi_l2_evaluation = True
+pinn_model.training_config.enable_fpi_l2_evaluation = False
 pinn_model.training_config.fpi_eval_points_per_domain = 3000
 pinn_model.training_config.fpi_convergence_metric = "mu_r"
 pinn_model.training_config.fpi_net_fit_tolerance = 3e-2
 
 pinn_model.training_config.number_of_adam_epochs = total_adam_epochs
-pinn_model.training_config.linear_warmup_epochs_ratio = epochs_warmup_target / total_adam_epochs
+pinn_model.training_config.linear_warmup_epochs_ratio = 1.0
 
-pinn_model.training_config.adam_learning_rate = 1e-3
-pinn_model.training_config.adam_eta_min = 1e-4
-pinn_model.training_config.fpi_lr_begin = 5e-5
-pinn_model.training_config.fpi_lr_finish = 2e-5
+pinn_model.training_config.adam_learning_rate = 5e-4
+pinn_model.training_config.adam_eta_min = 5e-5
+pinn_model.training_config.fpi_lr_begin = 2.5e-5
+pinn_model.training_config.fpi_lr_finish = 1e-5
 pinn_model.training_config.adam_lr_scheduler = "linear"
 pinn_model.training_config.target_loss_threshold = 1e-6
 pinn_model.training_config.grad_clip_max_norm = 1.0
@@ -177,12 +177,12 @@ pinn_model.training_config.max_non_finite_streak = 5
 pinn_model.training_config.adam_log_interval = 100
 
 pinn_model.training_config.pretrain_nu_epochs = 6000
-pinn_model.training_config.pretrain_nu_lr = 1e-3
+pinn_model.training_config.pretrain_nu_lr = 5e-4
 pinn_model.training_config.fit_nu_epochs = 6000
-pinn_model.training_config.fit_nu_lr = 1e-3
+pinn_model.training_config.fit_nu_lr = 5e-4
 
 pinn_model.training_config.number_of_lbfgs_iterations = 0
-pinn_model.training_config.lbfgs_learning_rate = 0.5
+pinn_model.training_config.lbfgs_learning_rate = 0.25
 
 iron_core = sim_domain.create_material_domain(
     domain_name="iron_core",
@@ -194,13 +194,13 @@ iron_core.add_hole(window_right_outline)
 iron_core.physics_config.relative_permeability = 1000.0
 iron_core.physics_config.coercive = [0.0, 0.0]
 iron_core.physics_config.current = 0.0
-iron_core.physics_config.is_nonlinear = True
+iron_core.physics_config.is_nonlinear = False
 
 iron_core.training_config.pde_weight = 1.0
 iron_core.training_config.pde_fading_beta = 0.0
 iron_core.training_config.sampling_density_multiplier = 1.0
 iron_core.training_config.number_of_interior_points = 4000
-iron_core.training_config.number_of_surface_points = 10000
+iron_core.training_config.number_of_surface_points = 5000
 
 iron_core.network_config.hidden_layers = 4
 iron_core.network_config.hidden_neurons = 64
