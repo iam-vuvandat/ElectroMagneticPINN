@@ -103,7 +103,7 @@ def plot_collocation_sampling(domains_data, save_path=None, show=True):
 
     if save_path:
         plt.savefig(save_path, dpi=300, bbox_inches="tight")
-        print(f"[*] Saved categorized collocation points plot to: {save_path}")
+        print(f"Categorized collocation points plot saved to: {save_path}")
 
     if show:
         plt.show()

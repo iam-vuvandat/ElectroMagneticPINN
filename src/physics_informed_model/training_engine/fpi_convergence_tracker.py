@@ -111,16 +111,16 @@ class FPIConvergenceTracker:
             global_max_fpi_nu = max(global_max_fpi_nu, err_fpi_nu)
 
             print(
-                f"[FPI Step {fpi_step:02d} | {d_name}] "
-                f"FPI_RelL2(mu_r) = {err_fpi_mu:.4e} ({err_fpi_mu * 100.0:.2f}%) | "
-                f"FPI_RelL2(nu*) = {err_fpi_nu:.4e} | "
-                f"Net_RelL2(mu_r/nu*) = {err_net_mu:.4e}/{err_net_nu:.4e}"
+                f"FPI step {fpi_step:02d} (domain '{d_name}'): "
+                f"FPI relative L2(mu_r) = {err_fpi_mu:.4e} ({err_fpi_mu * 100.0:.2f}%), "
+                f"FPI relative L2(nu_star) = {err_fpi_nu:.4e}, "
+                f"network fit relative L2(mu_r/nu_star) = {err_net_mu:.4e}/{err_net_nu:.4e}."
             )
 
         print(
-            f"[FPI Step {fpi_step:02d} | GLOBAL MAX] "
-            f"Max_FPI_RelL2(mu_r) = {global_max_fpi_mu:.4e} ({global_max_fpi_mu * 100.0:.2f}%) | "
-            f"Max_FPI_RelL2(nu*) = {global_max_fpi_nu:.4e}"
+            f"FPI step {fpi_step:02d} summary: "
+            f"max FPI relative L2(mu_r) = {global_max_fpi_mu:.4e} ({global_max_fpi_mu * 100.0:.2f}%), "
+            f"max FPI relative L2(nu_star) = {global_max_fpi_nu:.4e}."
         )
 
         model.train()
@@ -188,9 +188,9 @@ class FPIConvergenceTracker:
             max_rel_l2_nu = max(max_rel_l2_nu, rel_l2_nu)
 
             print(
-                f"[Permeability L2 | {d_name}] "
-                f"RelL2(mu_r) = {rel_l2_mu:.4e} ({rel_l2_mu * 100.0:.2f}%) | "
-                f"RelL2(nu*) = {rel_l2_nu:.4e} ({rel_l2_nu * 100.0:.2f}%)"
+                f"Permeability L2 evaluation (domain '{d_name}'): "
+                f"relative L2(mu_r) = {rel_l2_mu:.4e} ({rel_l2_mu * 100.0:.2f}%), "
+                f"relative L2(nu_star) = {rel_l2_nu:.4e} ({rel_l2_nu * 100.0:.2f}%)."
             )
 
         summary = {
@@ -199,9 +199,9 @@ class FPIConvergenceTracker:
             "max_rel_l2_nu_star": max_rel_l2_nu
         }
         print(
-            f"[Permeability L2 | GLOBAL MAX] "
-            f"Max_RelL2(mu_r) = {max_rel_l2_mu:.4e} ({max_rel_l2_mu * 100.0:.2f}%) | "
-            f"Max_RelL2(nu*) = {max_rel_l2_nu:.4e} ({max_rel_l2_nu * 100.0:.2f}%)"
+            f"Permeability L2 summary: "
+            f"max relative L2(mu_r) = {max_rel_l2_mu:.4e} ({max_rel_l2_mu * 100.0:.2f}%), "
+            f"max relative L2(nu_star) = {max_rel_l2_nu:.4e} ({max_rel_l2_nu * 100.0:.2f}%)."
         )
         model.train()
         return summary

@@ -184,7 +184,7 @@ def _restore_legacy_domains_from_state_dict(sim, state_dict):
 
 def load_checkpoint(pinn_instance, filepath=None):
     if not torch.cuda.is_available():
-        raise RuntimeError("CUDA GPU is required to load ElectroMagneticPINN checkpoints.")
+        raise RuntimeError("A CUDA-capable GPU is required to load ElectroMagneticPINN checkpoints.")
 
     path = resolve_checkpoint_filepath(filepath)
 
@@ -196,7 +196,7 @@ def load_checkpoint(pinn_instance, filepath=None):
             path = path.with_suffix("")
 
     if not path.exists():
-        raise FileNotFoundError(f"Checkpoint file not found: {path}")
+        raise FileNotFoundError(f"Checkpoint file not found at: {path}")
 
     target_device = torch.device("cuda")
 
@@ -317,7 +317,5 @@ def load_checkpoint(pinn_instance, filepath=None):
         vis.w_ht_history = checkpoint_data.get("w_ht_history", [])
         vis.w_bc_history = checkpoint_data.get("w_bc_history", [])
 
-    print(
-        f"[*] Successfully loaded single-file pickle checkpoint from: {path}"
-    )
+    print(f"Checkpoint successfully loaded from: {path}")
     return pinn_instance

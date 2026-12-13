@@ -117,8 +117,8 @@ class AdamConvergenceTracker:
                 self.prev_az[net_key] = az_curr
                 self.prev_b[net_key] = b_curr
             print(
-                f"[Adam L2 @ Step {global_step:05d} (Stage Ep {stage_epoch:05d})] "
-                f"Recorded initial reference field snapshot across {len(self.eval_points)} domains."
+                f"Adam L2 evaluation (step {global_step:05d}, stage epoch {stage_epoch:05d}): "
+                f"recorded initial reference field snapshot across {len(self.eval_points)} domains."
             )
             if was_training:
                 model.train()
@@ -145,9 +145,9 @@ class AdamConvergenceTracker:
             global_max_b = max(global_max_b, rel_b)
 
             print(
-                f"[Adam L2 @ Ep {stage_epoch:05d} | {d_name}] "
-                f"Adam_RelL2(Az) = {rel_az:.4e} ({rel_az * 100.0:.2f}%) | "
-                f"Adam_RelL2(B) = {rel_b:.4e} ({rel_b * 100.0:.2f}%)"
+                f"Adam L2 evaluation (epoch {stage_epoch:05d}, domain '{d_name}'): "
+                f"relative L2(Az) = {rel_az:.4e} ({rel_az * 100.0:.2f}%), "
+                f"relative L2(B) = {rel_b:.4e} ({rel_b * 100.0:.2f}%)."
             )
 
         if self.metric == "az":
@@ -176,10 +176,10 @@ class AdamConvergenceTracker:
         })
 
         print(
-            f"[Adam L2 @ Ep {stage_epoch:05d} | GLOBAL MAX] "
-            f"Max_RelL2(Az) = {global_max_az:.4e} | Max_RelL2(B) = {global_max_b:.4e} | "
-            f"Metric({self.metric}) = {monitored_val:.4e} (tol={self.tolerance:.4e}, "
-            f"patience={self.patience_counter}/{self.patience})"
+            f"Adam L2 summary (epoch {stage_epoch:05d}): "
+            f"max relative L2(Az) = {global_max_az:.4e}, max relative L2(B) = {global_max_b:.4e}, "
+            f"monitored metric ({self.metric}) = {monitored_val:.4e} (tolerance = {self.tolerance:.4e}, "
+            f"patience = {self.patience_counter}/{self.patience})."
         )
 
         if was_training:

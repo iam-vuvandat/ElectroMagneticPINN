@@ -27,11 +27,11 @@ def get_training_points_count(collocation_sampler_instance, domains_data=None):
         total_boundary += bc_pts.shape[0]
 
     total_points = total_interior + total_surface + total_interface + total_boundary
-    print(f"[*] Interior Points : {total_interior}")
-    print(f"[*] Surface Points  : {total_surface}")
-    print(f"[*] Interface Points: {total_interface}")
-    print(f"[*] Boundary Points : {total_boundary}")
-    print(f"[*] Total Training Points: {total_points}")
+    print(f"Interior points : {total_interior}")
+    print(f"Surface points  : {total_surface}")
+    print(f"Interface points: {total_interface}")
+    print(f"Boundary points : {total_boundary}")
+    print(f"Total training points: {total_points}")
 
     return {
         "interior": total_interior,

@@ -40,7 +40,7 @@ def execute_training_process(pinn_instance):
         tm.current_fpi_step = 0
         warmup_lr_begin = getattr(t_cfg, 'adam_learning_rate', 1e-3)
         warmup_lr_finish = getattr(t_cfg, 'adam_eta_min', 1e-6)
-        print(f"\n--- [STAGE 1A] Adam Linear Warm-up ({epochs_warmup} Epochs, LR: {warmup_lr_begin} -> {warmup_lr_finish}) ---")
+        print(f"\nStage 1A: Adam linear warm-up ({epochs_warmup} epochs, learning rate: {warmup_lr_begin} to {warmup_lr_finish}).")
         domains_data = tm.train_adam(
             epochs=epochs_warmup,
             domains_data=domains_data,
@@ -77,11 +77,11 @@ def execute_training_process(pinn_instance):
             if not tm.fpi_tracker.eval_points:
                 tm.fpi_tracker.initialize()
 
-        print(f"\n--- [STAGE 1B] FPI Outer Loop ({fpi_iters} iterations, {epochs_per_fpi} epochs/iter, LR: {fpi_lr_begin} -> {fpi_lr_finish}) ---")
+        print(f"\nStage 1B: Fixed-point iteration outer loop ({fpi_iters} iterations, {epochs_per_fpi} epochs per iteration, learning rate: {fpi_lr_begin} to {fpi_lr_finish}).")
         for f_iter in range(fpi_iters):
             tm.current_fpi_step = f_iter + 1
             current_alpha_damp = initial_alpha_damp if f_iter == 0 else alpha_damp
-            print(f"\n>>> [FPI OUTER LOOP {f_iter + 1}/{fpi_iters} | damping={current_alpha_damp}] <<<")
+            print(f"\nFixed-point iteration {f_iter + 1} of {fpi_iters} (damping factor = {current_alpha_damp}).")
 
             if enable_fpi_l2 and getattr(tm, 'fpi_tracker', None) is not None:
                 tm.fpi_tracker.snapshot_before_fpi_step()
@@ -100,8 +100,8 @@ def execute_training_process(pinn_instance):
                     net_fit_metrics=net_fit_dict
                 )
                 print(
-                    f"[*] Outer FPI Iter {f_iter + 1} (alpha={current_alpha_damp}): "
-                    f"Max Nu Diff = {max_diff:.4e} | Max FPI L2(mu_r) = {max_fpi_mu:.4e} | Max FPI L2(nu*) = {max_fpi_nu:.4e}"
+                    f"Outer FPI iteration {f_iter + 1} (damping = {current_alpha_damp}): "
+                    f"max reluctivity difference = {max_diff:.4e}, max FPI relative L2 (mu_r) = {max_fpi_mu:.4e}, max FPI relative L2 (nu_star) = {max_fpi_nu:.4e}."
                 )
                 if fpi_metric_mode == 'nu_star':
                     convergence_metric = max_fpi_nu
@@ -113,14 +113,14 @@ def execute_training_process(pinn_instance):
                     convergence_metric = max_fpi_mu
                     net_fit_ok = max_net_fit_mu < fpi_net_fit_tol
             else:
-                print(f"[*] Outer FPI Iter {f_iter + 1} (alpha={current_alpha_damp}): Max Nu Diff = {max_diff:.4e}")
+                print(f"Outer FPI iteration {f_iter + 1} (damping = {current_alpha_damp}): max reluctivity difference = {max_diff:.4e}.")
                 convergence_metric = max_diff
                 net_fit_ok = True
 
             if f_iter > 0 and convergence_metric < fpi_tol and net_fit_ok:
                 print(
-                    f"[OK] FPI Early convergence at iteration {f_iter + 1} "
-                    f"(metric={convergence_metric:.4e} < {fpi_tol:.4e})!"
+                    f"FPI converged early at iteration {f_iter + 1} "
+                    f"(metric = {convergence_metric:.4e} < tolerance = {fpi_tol:.4e})."
                 )
                 break
 

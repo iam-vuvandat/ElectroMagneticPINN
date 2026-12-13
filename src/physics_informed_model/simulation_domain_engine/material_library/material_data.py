@@ -74,7 +74,7 @@ class MaterialData:
         for mat in self.data:
             if mat.name.lower() == name.lower():
                 return mat
-        raise KeyError(f"Error: Material '{name}' not found in MaterialData!")
+        raise KeyError(f"Material '{name}' was not found in MaterialData.")
 
     def __getitem__(self, index):
         return self.data[index]

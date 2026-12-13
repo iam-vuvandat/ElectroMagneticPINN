@@ -450,7 +450,7 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
         try:
             from IPython.display import Image, display, clear_output
             clear_output(wait=True)
-            print(f"[*] Live Colab Frame at Step {epoch} (FPI step {fpi_step}): {frame_name}")
+            print(f"Live Colab frame saved at step {epoch} (FPI step {fpi_step}): {frame_name}")
             display(Image(filename=frame_name))
         except Exception:
             pass

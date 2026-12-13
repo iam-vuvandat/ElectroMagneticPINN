@@ -121,4 +121,4 @@ def save_checkpoint(pinn_instance, filepath=None):
     with open(path, "wb") as f:
         pickle.dump(checkpoint_data, f)
 
-    print(f"[*] Successfully saved single-file pickle checkpoint to: {path}")
+    print(f"Checkpoint successfully saved to: {path}")

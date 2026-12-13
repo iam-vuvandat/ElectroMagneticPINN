@@ -1,5 +1,6 @@
 import torch
 
+
 def validate_non_overlapping_domains(self, candidate_domain=None, check_resolution=80):
     if getattr(self.physics_config, 'allow_overlapping_domains', False):
         return True
@@ -23,5 +24,5 @@ def validate_non_overlapping_domains(self, candidate_domain=None, check_resoluti
         strict_inside_counts += (sdf < -1e-6).int()
 
     if torch.any(strict_inside_counts > 1):
-        raise ValueError("Lỗi hình học: Phát hiện các miền vật liệu chồng lấn lên nhau.")
+        raise ValueError("Geometry validation failed: overlapping material domains were detected.")
     return True

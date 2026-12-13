@@ -29,16 +29,16 @@ class CollocationSampler:
             return torch.empty((0, 2), dtype=torch.float32, device=self.device)
 
         if domain_object.geometry_config.outline is None or len(domain_object.geometry_config.outline) < 3:
-            raise ValueError(f"Sampling error: Domain '{domain_object.domain_name}' has an invalid outline.")
+            raise ValueError(f"Domain '{domain_object.domain_name}' has an invalid outline.")
         if domain_object.section_area <= 1e-12:
-            raise ValueError(f"Sampling error: Domain '{domain_object.domain_name}' has zero area.")
+            raise ValueError(f"Domain '{domain_object.domain_name}' has zero section area.")
 
         outline = np.array(domain_object.geometry_config.outline)
         x_min, x_max = float(np.min(outline[:, 0])), float(np.max(outline[:, 0]))
         y_min, y_max = float(np.min(outline[:, 1])), float(np.max(outline[:, 1]))
 
         if x_max <= x_min or y_max <= y_min:
-            raise ValueError(f"Sampling error: Degenerate bounding box for domain '{domain_object.domain_name}'.")
+            raise ValueError(f"Degenerate bounding box for domain '{domain_object.domain_name}'.")
 
         collected_points = []
         collected_count = 0
@@ -48,7 +48,7 @@ class CollocationSampler:
         while collected_count < number_of_points:
             if attempts >= self.max_sampling_attempts:
                 raise RuntimeError(
-                    f"Sampling error: Exceeded {self.max_sampling_attempts} attempts for domain '{domain_object.domain_name}'."
+                    f"Exceeded maximum sampling attempts ({self.max_sampling_attempts}) for domain '{domain_object.domain_name}'."
                 )
             attempts += 1
             points_pool = self._draw_sobol_box(pool_size, x_min, x_max, y_min, y_max)
@@ -204,7 +204,7 @@ class CollocationSampler:
         while collected_count < target_count:
             if attempts >= self.max_sampling_attempts:
                 raise RuntimeError(
-                    f"Sampling error: Exceeded {self.max_sampling_attempts} attempts for background domain."
+                    f"Exceeded maximum sampling attempts ({self.max_sampling_attempts}) for the background domain."
                 )
             attempts += 1
             points_pool = self._draw_sobol_box(pool_size, x_min, x_max, y_min, y_max)
@@ -223,7 +223,7 @@ class CollocationSampler:
         x_min, x_max = simulation_domain_object.x_boundaries_tuple
         y_min, y_max = simulation_domain_object.y_boundaries_tuple
         if x_max <= x_min or y_max <= y_min:
-            raise ValueError("Sampling error: Invalid bounding box in SimulationDomain.")
+            raise ValueError("Invalid bounding box in SimulationDomain.")
 
         return self._sample_air_box(simulation_domain_object, number_of_points, x_min, x_max, y_min, y_max)
 
@@ -312,7 +312,7 @@ class CollocationSampler:
         total_budget = int(getattr(s_cfg, 'total_point_budget', 30000))
         init_ratio = float(getattr(s_cfg, 'initial_budget_ratio', 0.4))
         if not (0.0 < init_ratio <= 1.0):
-            raise ValueError("initial_budget_ratio must be in (0, 1].")
+            raise ValueError("initial_budget_ratio must be within the range (0, 1].")
 
         bb = (simulation_domain_object.x_boundaries_tuple, simulation_domain_object.y_boundaries_tuple)
         mat_domains = [d for d in simulation_domain_object.domains_list if getattr(d, 'domain_name', '') != 'background']

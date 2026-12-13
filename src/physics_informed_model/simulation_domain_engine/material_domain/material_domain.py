@@ -21,12 +21,12 @@ class MaterialDomain:
         self.simulation_domain = simulation_domain
         self.domain_id: Optional[int] = None
         self.domain_name = domain_name
-        
+
         self.geometry_config = SimpleNamespace(
             outline=None,
             holes=None
         )
-        
+
         self.physics_config = SimpleNamespace(
             relative_permeability=1.0,
             coercive=[0.0, 0.0],
@@ -34,7 +34,7 @@ class MaterialDomain:
             bh_curve_data=None,
             is_nonlinear=False
         )
-        
+
         self.training_config = SimpleNamespace(
             pde_weight=1.0,
             interface_weight=1.0,
@@ -45,7 +45,7 @@ class MaterialDomain:
             number_of_interior_points=2000,
             number_of_surface_points=1200
         )
-        
+
         self.network_config = SimpleNamespace(
             hidden_layers=4,
             hidden_neurons=64,
@@ -63,7 +63,7 @@ class MaterialDomain:
             fourier_sigma=1.0,
             fourier_mapping_size=32
         )
-        
+
         self.outline_tensor: Optional[torch.Tensor] = None
         self.hole_tensors: List[torch.Tensor] = []
         self.all_vertices_tensor: Optional[torch.Tensor] = None
@@ -84,7 +84,7 @@ class MaterialDomain:
             hole_outline = hole
 
         if hole_outline is None or len(hole_outline) < 3:
-            raise ValueError(f"Error: Hole outline for domain '{self.domain_name}' must have at least 3 vertices.")
+            raise ValueError(f"Hole outline for domain '{self.domain_name}' must contain at least 3 vertices.")
 
         if self.geometry_config.holes is None:
             self.geometry_config.holes = []
@@ -114,7 +114,7 @@ class MaterialDomain:
 
     def compute_signed_distance_field(self, points_tensor: torch.Tensor) -> torch.Tensor:
         if self.outline_tensor is None:
-            raise RuntimeError(f"Domain '{self.domain_name}' has not called build_domain().")
+            raise RuntimeError(f"Domain '{self.domain_name}' must be built with build_domain() before evaluating SDF.")
         sdf_outer = compute_polygon_signed_distance_field(self.outline_tensor, points_tensor)
         if not self.hole_tensors:
             return sdf_outer

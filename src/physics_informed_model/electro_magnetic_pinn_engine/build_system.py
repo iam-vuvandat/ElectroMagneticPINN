@@ -32,7 +32,7 @@ def _move_domain_geometry_to_device(sim_domain, device):
 
 def _build_system(pinn_instance):
     if not torch.cuda.is_available():
-        raise RuntimeError("CUDA GPU is required to run ElectroMagneticPINN.")
+        raise RuntimeError("A CUDA-capable GPU is required to run ElectroMagneticPINN.")
 
     sim_domain = pinn_instance.simulation_domain_engine_instance
     if getattr(sim_domain.physics_config, "auto_scale", False):
@@ -53,7 +53,7 @@ def _build_system(pinn_instance):
     sim_domain.validate_non_overlapping_domains()
     pinn_instance.computation_device = torch.device("cuda")
     _move_domain_geometry_to_device(sim_domain, pinn_instance.computation_device)
-    print(f"[*] Physics system initialized on GPU: {torch.cuda.get_device_name(0)}")
+    print(f"Physics system initialized on GPU: {torch.cuda.get_device_name(0)}.")
 
     pinn_instance.collocation_sampler_instance = CollocationSampler(
         electro_magnetic_pinn=pinn_instance,

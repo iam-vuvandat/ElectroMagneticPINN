@@ -20,8 +20,8 @@ def _compute_polygon_edges(poly_tensor, outward=True):
 def build_domain(self):
     if self.geometry_config.outline is not None:
         if len(self.geometry_config.outline) < 3:
-            raise ValueError(f"Error: Outline of domain '{self.domain_name}' must have at least 3 vertices.")
-        
+            raise ValueError(f"Outline of domain '{self.domain_name}' must contain at least 3 vertices.")
+
         self.outline_tensor = torch.tensor(self.geometry_config.outline, dtype=torch.float32)
 
         self.hole_tensors = []
@@ -29,7 +29,7 @@ def build_domain(self):
         if holes_cfg:
             for idx, hole_outline in enumerate(holes_cfg):
                 if hole_outline is None or len(hole_outline) < 3:
-                    raise ValueError(f"Error: Hole #{idx} of domain '{self.domain_name}' must have at least 3 vertices.")
+                    raise ValueError(f"Hole {idx} of domain '{self.domain_name}' must contain at least 3 vertices.")
                 self.hole_tensors.append(torch.tensor(hole_outline, dtype=torch.float32))
 
         if self.hole_tensors:
@@ -39,7 +39,7 @@ def build_domain(self):
 
         self._compute_section_area()
         if self.section_area <= 1e-12:
-            raise ValueError(f"Error: Net area of domain '{self.domain_name}' is zero or degenerate.")
+            raise ValueError(f"Net section area of domain '{self.domain_name}' is zero or degenerate.")
         self._compute_current_density()
 
         starts_list = []
@@ -73,9 +73,9 @@ def build_domain(self):
         if isinstance(coercive_cfg, (list, tuple)) and len(coercive_cfg) == 2:
             self.coercive_magnitude = float((coercive_cfg[0]**2 + coercive_cfg[1]**2) ** 0.5)
     else:
-        raise ValueError(f"Error: Domain '{self.domain_name}' has no outline in geometry_config.")
-        
+        raise ValueError(f"Domain '{self.domain_name}' has no outline defined in geometry_config.")
+
     if self.physics_config.bh_curve_data is None:
         self._compute_constant_bh_curve()
-        
+
     return self

@@ -70,7 +70,7 @@ def train_adam(
         eta_min=eta_min
     )
 
-    stop_reason = f"Completed all {epochs} epochs."
+    stop_reason = f"completed all {epochs} epochs"
     non_finite_streak = 0
     training_manager_instance.completed_adam_epochs = 0
 
@@ -90,8 +90,8 @@ def train_adam(
                         domains_data = sampler.incremental_rad_step(step_points=inc_step_m)
                         active_after = sampler.get_active_total_points()
                         print(
-                            f"[RAD Budget Step @ Epoch {current_global_ep}] "
-                            f"Added +{active_after - active_before} pts -> Active: {active_after}/{total_budget_q}"
+                            f"RAD budget step at epoch {current_global_ep}: "
+                            f"added {active_after - active_before} points (active: {active_after}/{total_budget_q})."
                         )
         elif dynamic_resampling and resample_fn and epoch > 0 and epoch % resample_interval == 0:
             domains_data = resample_fn()
@@ -102,7 +102,7 @@ def train_adam(
         if not torch.isfinite(loss):
             non_finite_streak += 1
             if non_finite_streak >= max_non_finite_streak:
-                stop_reason = f"Early stop due to non-finite Loss (NaN/Inf) for {max_non_finite_streak} consecutive steps."
+                stop_reason = f"stopped early due to non-finite loss (NaN or Inf) for {max_non_finite_streak} consecutive steps"
                 break
             continue
         non_finite_streak = 0
@@ -154,11 +154,11 @@ def train_adam(
             bc_val = bd.get('boundary_loss', 0.0)
             current_lr = training_manager_instance.optimizer_adam.param_groups[0]['lr']
             print(
-                f"Adam Epoch {epoch + 1:05d} | LR = {current_lr:.2e} | Total = {current_loss_value:.4e} | "
-                f"PDE = {bd.get('pde_loss', 0.0):.3e} | "
-                f"IF(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e} | "
-                f"BC = {bc_val:.2e} | "
-                f"Time = {epoch_elapsed * 1000.0:.2f}ms"
+                f"Adam epoch {epoch + 1:05d} | lr = {current_lr:.2e} | total = {current_loss_value:.4e} | "
+                f"pde = {bd.get('pde_loss', 0.0):.3e} | "
+                f"interface(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e} | "
+                f"boundary = {bc_val:.2e} | "
+                f"time = {epoch_elapsed * 1000.0:.2f} ms"
             )
 
         l2_should_stop = False
@@ -186,16 +186,16 @@ def train_adam(
             )
 
         if reached_target:
-            stop_reason = f"Early stop at epoch {epoch + 1}: Total loss ({current_loss_value:.4e}) <= target_loss_threshold ({float(target_loss_threshold):.4e})."
+            stop_reason = f"stopped early at epoch {epoch + 1}: total loss ({current_loss_value:.4e}) reached target threshold ({float(target_loss_threshold):.4e})"
             break
 
         if l2_should_stop:
             stop_reason = (
-                f"Early stop at epoch {epoch + 1}: Adam RelL2({adam_tracker.metric}) = "
-                f"{l2_metric_val:.4e} < {adam_tracker.tolerance:.4e} "
-                f"for {adam_tracker.patience} evaluation(s)."
+                f"stopped early at epoch {epoch + 1}: Adam relative L2({adam_tracker.metric}) = "
+                f"{l2_metric_val:.4e} < tolerance ({adam_tracker.tolerance:.4e}) "
+                f"for {adam_tracker.patience} evaluation(s)"
             )
             break
 
-    print(f"[*] ADAM FINISHED. Reason: {stop_reason}")
+    print(f"Adam optimization finished ({stop_reason}).")
     return domains_data

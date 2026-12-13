@@ -13,7 +13,7 @@ def pretrain_nu_networks(training_manager_instance, domains_data, epochs=None, l
     epochs = epochs if epochs is not None else getattr(t_cfg, 'pretrain_nu_epochs', 300)
     lr = lr if lr is not None else getattr(t_cfg, 'pretrain_nu_lr', 1e-2)
 
-    print(f"\n[*] Pre-training auxiliary Net_nu to initial constant reluctivity ({epochs} epochs, lr={lr})...")
+    print(f"\nPre-training auxiliary reluctivity network to initial constant reluctivity ({epochs} epochs, learning rate = {lr}).")
     device = next(model.parameters()).device
     sim_domain = pinn.simulation_domain_engine_instance
 

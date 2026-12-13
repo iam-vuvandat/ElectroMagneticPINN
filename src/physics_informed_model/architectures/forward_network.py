@@ -7,14 +7,14 @@ TWO_PI = 2.0 * math.pi
 def forward_network(self, network_key, xy):
     actual_key = self.key_alias_map.get(network_key, network_key)
     if actual_key not in self.networks:
-        raise ValueError(f"Error: Sub-network '{network_key}' not found in XPINNArchitecture.")
+        raise ValueError(f"Sub-network '{network_key}' was not found in XPINNArchitecture.")
 
     sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
     xy_normalized = xy / sim_domain.L0
     target_domain = self.domain_map.get(actual_key)
 
     if target_domain is None:
-        raise ValueError(f"Error: Domain corresponding to network_key '{actual_key}' not found.")
+        raise ValueError(f"Domain corresponding to network key '{actual_key}' was not found.")
 
     config = target_domain.network_config
 

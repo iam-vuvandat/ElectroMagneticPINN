@@ -136,11 +136,11 @@ def compute_auto_scale(simulation_domain_instance):
     xb = simulation_domain_instance.x_boundaries_tuple
     yb = simulation_domain_instance.y_boundaries_tuple
     print(
-        f"[*] Auto-Scale Applied: "
-        f"x_bounds=({xb[0]:.6g}, {xb[1]:.6g}), y_bounds=({yb[0]:.6g}, {yb[1]:.6g}) | "
-        f"L0={simulation_domain_instance.L0:.6g} m | "
-        f"H0_magnet={h0_magnet:.6g} A/m, H0_current={h0_current:.6g} A/m -> "
-        f"H0={simulation_domain_instance.H0:.6g} A/m | "
-        f"A0={simulation_domain_instance.A0:.6g} Wb/m"
+        f"Auto-scaling applied: "
+        f"x_bounds = ({xb[0]:.6g}, {xb[1]:.6g}), y_bounds = ({yb[0]:.6g}, {yb[1]:.6g}), "
+        f"L0 = {simulation_domain_instance.L0:.6g} m, "
+        f"H0_magnet = {h0_magnet:.6g} A/m, H0_current = {h0_current:.6g} A/m, "
+        f"H0 = {simulation_domain_instance.H0:.6g} A/m, "
+        f"A0 = {simulation_domain_instance.A0:.6g} Wb/m."
     )
     return simulation_domain_instance
