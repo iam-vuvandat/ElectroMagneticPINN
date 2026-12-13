@@ -36,7 +36,6 @@ class MaterialDomain:
         )
         
         self.training_config = SimpleNamespace(
-            pde_fading_beta=100.0,
             pde_weight=1.0,
             interface_weight=1.0,
             interface_potential_weight=1.0,

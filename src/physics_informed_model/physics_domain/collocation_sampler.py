@@ -528,15 +528,6 @@ class CollocationSampler:
         w_ht = float(getattr(t_cfg, 'interface_ht_weight', 1.0)) if t_cfg is not None else 1.0
         return w_az, w_bn, w_ht
 
-    def _apply_pde_fading(self, dom, pts, res_abs):
-        pde_eval = self.electro_magnetic_pinn.maxwell_pde_loss_instance
-        dom_t_cfg = getattr(dom, 'training_config', None)
-        beta = float(getattr(dom_t_cfg, 'pde_fading_beta', 0.0)) if dom_t_cfg is not None else 0.0
-        if beta > 0.0 and hasattr(pde_eval, 'compute_fading_weight'):
-            fw = pde_eval.compute_fading_weight(dom, pts).view(-1)
-            return res_abs.view(-1) * torch.sqrt(torch.clamp(fw, min=0.0))
-        return res_abs.view(-1)
-
     def incremental_rad_step(self, step_points=None):
         if self._budget_state is None:
             return None
@@ -610,7 +601,7 @@ class CollocationSampler:
                 hx, hy = dom.evaluate_magnetization_vector(probe_pts)
                 jz = dom.evaluate_current_density(probe_pts).to(self.device)
                 res = pde_eval.compute_linear_pde_residual(probe_pts, Az_s, nu_p, jz, hx.to(self.device), hy.to(self.device), nu_star_net=nu_s_net)
-                res_w = self._apply_pde_fading(dom, probe_pts.detach(), torch.abs(res.detach()))
+                res_w = torch.abs(res.detach()).view(-1)
                 mean_r = float(torch.mean(res_w).item()) if res_w.numel() > 0 else 1e-8
                 del res, res_w, Az_s, probe_pts
                 slot_mean_res.append(max(mean_r, 1e-8) * rem_cap)
@@ -697,7 +688,7 @@ class CollocationSampler:
                 jz = dom.evaluate_current_density(cand_pts).to(self.device)
                 res = pde_eval.compute_linear_pde_residual(cand_pts, Az_s, nu_p, jz, hx.to(self.device), hy.to(self.device), nu_star_net=nu_s_net)
                 cand_det = cand_pts.detach()
-                res_mag = self._apply_pde_fading(dom, cand_det, torch.abs(res.detach()))
+                res_mag = torch.abs(res.detach()).view(-1)
                 del res, Az_s, cand_pts
                 selected = self._multinomial_rad_select(cand_det, res_mag, k_add, gamma=gamma, floor_c=floor_c)
                 n_sel = selected.shape[0]

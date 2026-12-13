@@ -50,9 +50,8 @@ def compute_loss(training_manager_instance, domains_data, update_relobralo=True,
             res_pde = training_manager_instance.pde_evaluator.compute_linear_pde_residual(
                 xy=pts, A_z_star=A_z_star, nu_phys=nu_phys, J_z=jz, H_cx=hx, H_cy=hy, nu_star_net=nu_star_net
             )
-            fading_w = training_manager_instance.pde_evaluator.compute_fading_weight(domain, pts)
 
-            loss_pde_domain = torch.mean((res_pde ** 2) * fading_w)
+            loss_pde_domain = torch.mean(res_pde ** 2)
             w_pde = float(getattr(domain.training_config, 'pde_weight', 1.0))
 
             scaled_pde_loss = w_pde * loss_pde_domain

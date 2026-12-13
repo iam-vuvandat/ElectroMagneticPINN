@@ -68,18 +68,3 @@ class MaxwellPDELoss:
         J_z_star = (J_z * self.L0) / self.H0
         residual = (dHy_dx_star - dHx_dy_star) - J_z_star
         return residual
-
-    def compute_fading_weight(self, domain, pts):
-        beta = float(getattr(domain.training_config, 'pde_fading_beta', 0.0))
-        if beta <= 0.0 or pts.shape[0] == 0:
-            return torch.ones((pts.shape[0], 1), device=pts.device, dtype=pts.dtype)
-
-        if getattr(domain, 'domain_name', '') == 'background' and self.electro_magnetic_pinn is not None:
-            sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
-            sdf = sim_domain.compute_global_signed_distance_field(pts).view(-1, 1)
-        else:
-            sdf = domain.compute_signed_distance_field(pts).view(-1, 1)
-
-        dist_norm = torch.abs(sdf) / max(self.L0, 1e-12)
-        fading_w = 1.0 - torch.exp(-beta * dist_norm)
-        return fading_w.detach()
