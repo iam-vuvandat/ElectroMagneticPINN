@@ -55,32 +55,31 @@ wire_radius = 0.0006
 air_clearance = 0.001
 r_coil_inner = r_inner - air_clearance - wire_radius
 r_coil_outer = r_outer + air_clearance + wire_radius
-angles_deg = [-18.0, 0.0, 18.0]
+left_angle_rad = np.pi
 
 iron_core_outer_outline = create_circle_polygon(0.0, 0.0, r_outer, 96)
 iron_core_hole_outline = create_circle_polygon(0.0, 0.0, r_inner, 96)
 
-inner_coil_specs = []
-outer_coil_specs = []
-coil_turn_current = 200.0
+coil_turn_current = 1200.0
 
-for idx, deg in enumerate(angles_deg, start=1):
-    theta = np.deg2rad(deg)
-    x_in = r_coil_inner * np.cos(theta)
-    y_in = r_coil_inner * np.sin(theta)
-    inner_outline = create_circle_polygon(x_in, y_in, wire_radius, 32)
-    inner_coil_specs.append((f"coil_inner_{idx}", inner_outline, coil_turn_current))
+x_in = r_coil_inner * np.cos(left_angle_rad)
+y_in = r_coil_inner * np.sin(left_angle_rad)
+inner_coil_outline = create_circle_polygon(x_in, y_in, wire_radius, 32)
 
-    x_out = r_coil_outer * np.cos(theta)
-    y_out = r_coil_outer * np.sin(theta)
-    outer_outline = create_circle_polygon(x_out, y_out, wire_radius, 32)
-    outer_coil_specs.append((f"coil_outer_{idx}", outer_outline, -coil_turn_current))
+x_out = r_coil_outer * np.cos(left_angle_rad)
+y_out = r_coil_outer * np.sin(left_angle_rad)
+outer_coil_outline = create_circle_polygon(x_out, y_out, wire_radius, 32)
+
+coil_specs = [
+    ("coil_inner_left", inner_coil_outline, coil_turn_current),
+    ("coil_outer_left", outer_coil_outline, -coil_turn_current),
+]
 
 core_material_name = "steel_1008"
 coil_material_name = "copper"
 inner_air_material_name = "air"
 
-print("[1/4] PINN MODEL & TOROIDAL CORE WITH 6-SECTION WINDING GEOMETRY SETUP")
+print("[1/4] PINN MODEL & TOROIDAL CORE WITH LEFT-SIDE SINGLE-TURN WINDING SETUP")
 pinn_model = ElectroMagneticPINN()
 sim_domain = pinn_model.simulation_domain_engine_instance
 
@@ -116,7 +115,7 @@ pinn_model.visualization_config.b_mag_vmin = None
 pinn_model.visualization_config.b_mag_vmax = None
 
 pinn_model.training_config.enable_linear_warmup_stage = True
-pinn_model.training_config.enable_nonlinear_adaptation_stage = True
+pinn_model.training_config.enable_nonlinear_adaptation_stage = False
 
 epochs_warmup_target = 15000
 fpi_iterations = 5
@@ -187,8 +186,7 @@ inner_air_hole = sim_domain.create_material_domain(
     material_name=inner_air_material_name,
     outline=iron_core_hole_outline
 )
-for _, inner_outline, _ in inner_coil_specs:
-    inner_air_hole.add_hole(inner_outline)
+inner_air_hole.add_hole(inner_coil_outline)
 
 inner_air_hole.physics_config.coercive = [0.0, 0.0]
 inner_air_hole.physics_config.current = 0.0
@@ -208,8 +206,7 @@ inner_air_hole.network_config.fourier_mapping_size = 256
 inner_air_hole.build_domain()
 print(f"[*] inner_air_hole section area: {inner_air_hole.section_area:.6e} m^2")
 
-all_coil_specs = inner_coil_specs + outer_coil_specs
-for c_name, c_outline, c_current in all_coil_specs:
+for c_name, c_outline, c_current in coil_specs:
     coil_dom = sim_domain.create_material_domain(
         domain_name=c_name,
         material_name=coil_material_name,
@@ -265,7 +262,7 @@ pinn_model.visualize_collocation_sampling(
 
 print("\n[3/4] EXECUTING PINN TRAINING / CHECKPOINT LOADING")
 if re_train_pinn:
-    print("[*] re_train_pinn = True: Training PINN model on toroidal core with 6-section single-side winding...")
+    print("[*] re_train_pinn = True: Training PINN model on toroidal core with left-side single-turn winding...")
     pinn_model.execute_training_process()
     print(f"[*] Saving PINN checkpoint: '{checkpoint_name}'...")
     pinn_model.save_checkpoint(checkpoint_name)
