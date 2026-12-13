@@ -89,14 +89,12 @@ sim_domain.physics_config.auto_scale_box_factor = 1.5
 sim_domain.physics_config.auto_scale_field_factor = 1.5
 sim_domain.physics_config.allow_overlapping_domains = False
 
-sim_domain.boundary.physics_config.enforce_method = "soft_loss"
 sim_domain.boundary.physics_config.potential_value = 0.0
 sim_domain.boundary.training_config.number_of_boundary_points = 1500
 sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
 pinn_model.sampler_config.dynamic_resampling = True
 pinn_model.sampler_config.resample_interval = 500
-pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
 pinn_model.sampler_config.enable_budget_incremental_sampling = True
 pinn_model.sampler_config.total_point_budget = 35000
 pinn_model.sampler_config.initial_budget_ratio = 0.4
@@ -117,38 +115,8 @@ pinn_model.visualization_config.az_vmax = None
 pinn_model.visualization_config.b_mag_vmin = None
 pinn_model.visualization_config.b_mag_vmax = None
 
-pinn_model.training_config.enable_curriculum_weighting = False
-pinn_model.training_config.curriculum_steepness = 15.0
-pinn_model.training_config.curriculum_order = ("loss_ht", "loss_a", "loss_bn", "loss_pde")
-pinn_model.training_config.curriculum_min_weights = {
-    "loss_ht": 1.0,
-    "loss_a": 0.05,
-    "loss_bc": 0.05,
-    "loss_bn": 0.02,
-    "loss_pde": 5e-3
-}
-pinn_model.training_config.curriculum_max_weights = {
-    "loss_ht": 1.0,
-    "loss_a": 1.0,
-    "loss_bc": 1.0,
-    "loss_bn": 1.0,
-    "loss_pde": 1.0
-}
-
-pinn_model.training_config.enable_relobralo = False
-pinn_model.training_config.relobralo_alpha = 0.999
-pinn_model.training_config.relobralo_rho = 0.999
-pinn_model.training_config.relobralo_temperature = 1.0
-
 pinn_model.training_config.enable_linear_warmup_stage = True
 pinn_model.training_config.enable_nonlinear_adaptation_stage = True
-pinn_model.training_config.enable_lbfgs_refinement_stage = False
-
-pinn_model.training_config.enable_lbfgs_after_warmup = False
-pinn_model.training_config.lbfgs_warmup_iterations = 0
-
-pinn_model.training_config.enable_lbfgs_after_fpi_step = False
-pinn_model.training_config.lbfgs_fpi_step_iterations = 0
 
 epochs_warmup_target = 15000
 fpi_iterations = 5
@@ -182,9 +150,6 @@ pinn_model.training_config.pretrain_nu_lr = 5e-4
 pinn_model.training_config.fit_nu_epochs = 6000
 pinn_model.training_config.fit_nu_lr = 5e-4
 
-pinn_model.training_config.number_of_lbfgs_iterations = 0
-pinn_model.training_config.lbfgs_learning_rate = 0.5
-
 iron_core = sim_domain.create_material_domain(
     domain_name="iron_core",
     material_name=core_material_name,
@@ -197,7 +162,6 @@ iron_core.physics_config.current = 0.0
 iron_core.physics_config.is_nonlinear = True
 
 iron_core.training_config.pde_weight = 1.0
-iron_core.training_config.pde_fading_beta = 0.0
 iron_core.training_config.sampling_density_multiplier = 1.0
 iron_core.training_config.number_of_interior_points = 3500
 iron_core.training_config.number_of_surface_points = 4500
@@ -231,7 +195,6 @@ inner_air_hole.physics_config.current = 0.0
 inner_air_hole.physics_config.is_nonlinear = False
 
 inner_air_hole.training_config.pde_weight = 1.0
-inner_air_hole.training_config.pde_fading_beta = 0.0
 inner_air_hole.training_config.sampling_density_multiplier = 1.0
 inner_air_hole.training_config.number_of_interior_points = 2000
 inner_air_hole.training_config.number_of_surface_points = 3000
@@ -257,7 +220,6 @@ for c_name, c_outline, c_current in all_coil_specs:
     coil_dom.physics_config.is_nonlinear = False
 
     coil_dom.training_config.pde_weight = 1.0
-    coil_dom.training_config.pde_fading_beta = 0.0
     coil_dom.training_config.sampling_density_multiplier = 1.0
     coil_dom.training_config.number_of_interior_points = 400
     coil_dom.training_config.number_of_surface_points = 800
@@ -273,7 +235,6 @@ for c_name, c_outline, c_current in all_coil_specs:
 
 bg_training_cfg = SimpleNamespace(
     pde_weight=1.0,
-    pde_fading_beta=0.0,
     sampling_density_multiplier=1.0,
     number_of_interior_points=9000,
     number_of_surface_points=0
