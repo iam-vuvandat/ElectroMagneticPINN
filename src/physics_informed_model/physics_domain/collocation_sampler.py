@@ -232,10 +232,6 @@ class CollocationSampler:
         if boundary_obj is None:
             return torch.empty((0, 2), dtype=torch.float32, device=self.device)
 
-        enforce_method = getattr(boundary_obj.physics_config, 'enforce_method', 'hard_factor')
-        if enforce_method != 'soft_loss':
-            return torch.empty((0, 2), dtype=torch.float32, device=self.device)
-
         if override_count is not None:
             if int(override_count) <= 0:
                 return torch.empty((0, 2), dtype=torch.float32, device=self.device)
@@ -363,8 +359,7 @@ class CollocationSampler:
                     slots.append(("shared", pair_key, (dom_a, dom_b), max(0.0, avg_s)))
 
         boundary_obj = getattr(simulation_domain_object, 'boundary', None)
-        enforce_method = getattr(boundary_obj.physics_config, 'enforce_method', 'hard_factor') if boundary_obj else 'hard_factor'
-        if enforce_method == 'soft_loss' and boundary_obj is not None:
+        if boundary_obj is not None:
             w_bc = float(custom_weights.get('boundary', getattr(boundary_obj.training_config, 'number_of_boundary_points', 1000)))
             slots.append(("boundary", "boundary", boundary_obj, max(0.0, w_bc)))
 

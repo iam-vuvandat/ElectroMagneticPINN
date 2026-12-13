@@ -5,7 +5,7 @@ import random
 class ReLoBRaLoBalancer:
     def __init__(
         self,
-        keys=("loss_pde", "loss_a", "loss_bn", "loss_ht"),
+        keys=("loss_pde", "loss_a", "loss_bn", "loss_ht", "loss_bc"),
         alpha=0.999,
         temperature=0.1,
         rho=0.999,

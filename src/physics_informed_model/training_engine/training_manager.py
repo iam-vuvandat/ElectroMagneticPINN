@@ -44,10 +44,7 @@ class TrainingManager:
             line_search_fn="strong_wolfe"
         )
 
-        sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
-        boundary_obj = getattr(sim_domain, 'boundary', None)
-        enforce_method = getattr(boundary_obj.physics_config, 'enforce_method', 'hard_factor') if boundary_obj else 'hard_factor'
-        balancer_keys = ("loss_pde", "loss_a", "loss_bn", "loss_ht", "loss_bc") if enforce_method == 'soft_loss' else ("loss_pde", "loss_a", "loss_bn", "loss_ht")
+        balancer_keys = ("loss_pde", "loss_a", "loss_bn", "loss_ht", "loss_bc")
 
         self.enable_curriculum_weighting = bool(getattr(t_cfg, 'enable_curriculum_weighting', False))
         self.curriculum_scheduler = None

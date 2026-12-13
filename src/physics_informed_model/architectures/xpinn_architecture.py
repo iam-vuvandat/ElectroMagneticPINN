@@ -5,7 +5,6 @@ from types import SimpleNamespace
 
 from .build_single_network import _build_single_network
 from .initialize_weights import _initialize_weights
-from .boundary_factor import boundary_factor
 from .forward_network import forward_network, forward_nu_network
 from .forward import forward
 
@@ -13,7 +12,6 @@ from .forward import forward
 class XPINNArchitecture(nn.Module):
     _build_single_network = _build_single_network
     _initialize_weights = _initialize_weights
-    boundary_factor = boundary_factor
     forward_network = forward_network
     forward_nu_network = forward_nu_network
     forward = forward

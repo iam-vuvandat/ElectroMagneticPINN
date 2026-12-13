@@ -2,11 +2,9 @@ import torch
 import numpy as np
 from types import SimpleNamespace
 from simulation_domain_engine.boundary.build_boundary import build_boundary
-from simulation_domain_engine.boundary.compute_boundary_factor import compute_boundary_factor
 
 class Boundary:
     build_boundary = build_boundary
-    compute_boundary_factor = compute_boundary_factor
 
     def __init__(self, simulation_domain=None, boundary_name="outer_boundary", boundary_type="dirichlet"):
         self.simulation_domain = simulation_domain
@@ -20,8 +18,7 @@ class Boundary:
         )
 
         self.physics_config = SimpleNamespace(
-            potential_value=0.0,
-            enforce_method="hard_factor"
+            potential_value=0.0
         )
 
         self.training_config = SimpleNamespace(

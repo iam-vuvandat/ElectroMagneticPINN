@@ -27,8 +27,6 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     if not visualizer_instance.epoch_history or visualizer_instance.epoch_history[-1] != int(epoch):
         visualizer_instance.record_history(epoch, loss_value, loss_breakdown=loss_breakdown)
 
-    lmb = loss_breakdown.get('relobralo_lambdas', {})
-
     model = visualizer_instance.electro_magnetic_pinn.pinn_architecture_instance
     pde_evaluator = visualizer_instance.electro_magnetic_pinn.maxwell_pde_loss_instance
     interface_evaluator = visualizer_instance.electro_magnetic_pinn.interface_loss_instance
@@ -146,7 +144,6 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     bc_coords_np = np.empty((0, 2))
     err_bc_all = np.empty((0,))
     boundary_obj = getattr(sim_domain, 'boundary', None)
-    enforce_method = getattr(boundary_obj.physics_config, 'enforce_method', 'hard_factor') if boundary_obj else 'hard_factor'
 
     if bc_pts is not None and bc_pts.shape[0] > 0:
         bc_pts_dev = bc_pts.to(computation_device)
@@ -272,15 +269,13 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     axs[0, 1].set_title("PDE residual map", fontsize=11, fontweight='bold')
     axs[0, 1].set_aspect('equal')
 
-    has_bc_plot = (enforce_method == 'soft_loss') or ('loss_bc' in lmb)
     ax_loss = axs[0, 2]
     steps = visualizer_instance.epoch_history
     ax_loss.plot(steps, visualizer_instance.pde_loss_history, label="PDE loss", linewidth=1.2)
     ax_loss.plot(steps, visualizer_instance.az_loss_history, label=r"$A_z$ loss", linewidth=1.2)
     ax_loss.plot(steps, visualizer_instance.bn_loss_history, label=r"$B_n$ loss", linewidth=1.2)
     ax_loss.plot(steps, visualizer_instance.ht_loss_history, label=r"$H_t$ loss", linewidth=1.2)
-    if has_bc_plot:
-        ax_loss.plot(steps, visualizer_instance.bc_loss_history, label="BC loss", linewidth=1.2)
+    ax_loss.plot(steps, visualizer_instance.bc_loss_history, label="BC loss", linewidth=1.2)
     ax_loss.set_yscale('log')
     ax_loss.set_title("Loss optimization", fontsize=11, fontweight='bold')
     ax_loss.set_xlabel("Step")
@@ -294,8 +289,7 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     ax_w.plot(steps, visualizer_instance.w_az_history, label=r"$A_z$", linewidth=1.2)
     ax_w.plot(steps, visualizer_instance.w_bn_history, label=r"$B_n$", linewidth=1.2)
     ax_w.plot(steps, visualizer_instance.w_ht_history, label=r"$H_t$", linewidth=1.2)
-    if has_bc_plot:
-        ax_w.plot(steps, visualizer_instance.w_bc_history, label="BC", linewidth=1.2)
+    ax_w.plot(steps, visualizer_instance.w_bc_history, label="BC", linewidth=1.2)
     ax_w.set_title("Loss weight", fontsize=11, fontweight='bold')
     ax_w.set_xlabel("Step")
     ax_w.set_ylabel("Weight")

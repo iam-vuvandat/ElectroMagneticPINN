@@ -106,10 +106,9 @@ def compute_loss(training_manager_instance, domains_data, update_relobralo=True,
             weighted_if_sum += (w_if * (w_az * val_l + w_bn * bn_l + w_ht * ht_l)).item()
 
     boundary_obj = getattr(sim_domain, 'boundary', None)
-    enforce_method = getattr(boundary_obj.physics_config, 'enforce_method', 'hard_factor') if boundary_obj else 'hard_factor'
     bc_pts = domains_data.get("boundary_points")
 
-    if enforce_method == 'soft_loss' and bc_pts is not None and bc_pts.shape[0] > 0:
+    if boundary_obj is not None and bc_pts is not None and bc_pts.shape[0] > 0:
         bc_pts_dev = bc_pts.to(device)
         pot_val_star = float(getattr(boundary_obj.physics_config, 'potential_value', 0.0)) / max(sim_domain.A0, 1e-12)
         phys_props = sim_domain.evaluate_global_physical_properties(bc_pts_dev)
@@ -136,10 +135,9 @@ def compute_loss(training_manager_instance, domains_data, update_relobralo=True,
         "loss_pde": total_pde_tensor,
         "loss_a": total_az_tensor,
         "loss_bn": total_bn_tensor,
-        "loss_ht": total_ht_tensor
+        "loss_ht": total_ht_tensor,
+        "loss_bc": total_bc_tensor
     }
-    if enforce_method == 'soft_loss':
-        raw_losses["loss_bc"] = total_bc_tensor
 
     scheduler = getattr(training_manager_instance, 'curriculum_scheduler', None)
     balancer = getattr(training_manager_instance, 'relobralo_balancer', None)
@@ -162,9 +160,8 @@ def compute_loss(training_manager_instance, domains_data, update_relobralo=True,
         + lambdas["loss_a"] * total_az_tensor
         + lambdas["loss_bn"] * total_bn_tensor
         + lambdas["loss_ht"] * total_ht_tensor
+        + lambdas.get("loss_bc", 1.0) * total_bc_tensor
     )
-    if enforce_method == 'soft_loss':
-        total_loss = total_loss + lambdas.get("loss_bc", 1.0) * total_bc_tensor
 
     training_manager_instance.last_loss_breakdown = {
         "pde_loss": total_pde_tensor.item(),
