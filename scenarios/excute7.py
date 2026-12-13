@@ -79,7 +79,7 @@ core_material_name = "steel_1008"
 coil_material_name = "copper"
 inner_air_material_name = "air"
 
-print("[1/4] PINN MODEL & TOROIDAL CORE WITH LEFT-SIDE SINGLE-TURN WINDING SETUP")
+print("Step 1 of 4: Setting up PINN model and toroidal core with left-side single-turn winding.")
 pinn_model = ElectroMagneticPINN()
 sim_domain = pinn_model.simulation_domain_engine_instance
 
@@ -93,7 +93,7 @@ sim_domain.boundary.training_config.number_of_boundary_points = 1500
 sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
 pinn_model.sampler_config.dynamic_resampling = True
-pinn_model.sampler_config.resample_interval = 1000
+pinn_model.sampler_config.resample_interval = 2500
 pinn_model.sampler_config.enable_budget_incremental_sampling = False
 pinn_model.sampler_config.total_point_budget = 35000
 pinn_model.sampler_config.initial_budget_ratio = 0.4
@@ -117,7 +117,7 @@ pinn_model.visualization_config.b_mag_vmax = None
 pinn_model.training_config.enable_linear_warmup_stage = True
 pinn_model.training_config.enable_nonlinear_adaptation_stage = False
 
-epochs_warmup_target = 15000
+epochs_warmup_target = 25000
 fpi_iterations = 5
 epochs_per_fpi = 5000
 total_adam_epochs = epochs_warmup_target + fpi_iterations * epochs_per_fpi
@@ -178,7 +178,7 @@ iron_core.nu_network_config.fourier_features = True
 iron_core.nu_network_config.fourier_sigma = 1.0
 iron_core.nu_network_config.fourier_mapping_size = 128
 iron_core.build_domain()
-print(f"[*] iron_core section area: {iron_core.section_area:.6e} m^2")
+print(f"Domain 'iron_core' section area: {iron_core.section_area:.6e} m^2.")
 
 inner_air_hole = sim_domain.create_material_domain(
     domain_name="inner_air_hole",
@@ -203,7 +203,7 @@ inner_air_hole.network_config.fourier_features = True
 inner_air_hole.network_config.fourier_sigma = 1.5
 inner_air_hole.network_config.fourier_mapping_size = 256
 inner_air_hole.build_domain()
-print(f"[*] inner_air_hole section area: {inner_air_hole.section_area:.6e} m^2")
+print(f"Domain 'inner_air_hole' section area: {inner_air_hole.section_area:.6e} m^2.")
 
 for c_name, c_outline, c_current in coil_specs:
     coil_dom = sim_domain.create_material_domain(
@@ -227,7 +227,7 @@ for c_name, c_outline, c_current in coil_specs:
     coil_dom.network_config.fourier_sigma = 0.25
     coil_dom.network_config.fourier_mapping_size = 32
     coil_dom.build_domain()
-    print(f"[*] {c_name} area: {coil_dom.section_area:.6e} m^2 | Jz: {coil_dom.current_density:.6e} A/m^2")
+    print(f"Domain '{c_name}' section area: {coil_dom.section_area:.6e} m^2, current density Jz: {coil_dom.current_density:.6e} A/m^2.")
 
 bg_training_cfg = SimpleNamespace(
     pde_weight=1.0,
@@ -251,7 +251,7 @@ sim_domain.build_background_domain(
 
 pinn_model.update_electromagnetic_pinn()
 
-print("\n[2/4] VERIFYING GEOMETRY & COLLOCATION SAMPLING")
+print("\nStep 2 of 4: Verifying geometry and collocation sampling.")
 sim_domain.display(resolution=200)
 pinn_model.display_training_points_count()
 pinn_model.visualize_collocation_sampling(
@@ -259,21 +259,21 @@ pinn_model.visualize_collocation_sampling(
     show=True
 )
 
-print("\n[3/4] EXECUTING PINN TRAINING / CHECKPOINT LOADING")
+print("\nStep 3 of 4: Executing PINN training or loading checkpoint.")
 if re_train_pinn:
-    print("[*] re_train_pinn = True: Training PINN model on toroidal core with left-side single-turn winding...")
+    print("Training PINN model on toroidal core with left-side single-turn winding...")
     pinn_model.execute_training_process()
-    print(f"[*] Saving PINN checkpoint: '{checkpoint_name}'...")
+    print(f"Saving PINN checkpoint '{checkpoint_name}'...")
     pinn_model.save_checkpoint(checkpoint_name)
 else:
-    print(f"[*] re_train_pinn = False: Loading existing PINN checkpoint '{checkpoint_name}'...")
+    print(f"Loading existing PINN checkpoint '{checkpoint_name}'...")
     pinn_model.load_checkpoint(checkpoint_name)
 
-print("\n[4/4] EVALUATING PERMEABILITY L2 & PLOTTING FIELDS")
+print("\nStep 4 of 4: Evaluating permeability L2 error and plotting fields.")
 pinn_model.evaluate_permeability_l2_error()
 save_fig_path = output_dir / "pinn_fields_toroidal_core_single_side_winding.png"
 pinn_model.plot_fields(resolution=240, save_path=str(save_fig_path), show=True)
-print(f"[*] Saved field solution plot to: {save_fig_path}")
+print(f"Saved field solution plot to: {save_fig_path}")
 
 if "google.colab" in sys.modules:
     zip_path = Path(parent_directory) / f"{checkpoint_name}_results.zip"
@@ -287,7 +287,7 @@ if "google.colab" in sys.modules:
         if alt_vis_dir.exists():
             vis_dir = alt_vis_dir
 
-    print(f"[*] Google Colab environment detected. Archiving all results to: {zip_path}...")
+    print(f"Google Colab environment detected. Archiving results to: {zip_path}...")
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
         if checkpoint_path.exists():
             zf.write(checkpoint_path, arcname=f"checkpoints/{checkpoint_path.name}")
@@ -300,6 +300,6 @@ if "google.colab" in sys.modules:
                 if file_item.is_file():
                     zf.write(file_item, arcname=f"{vis_dir.name}/{file_item.relative_to(vis_dir)}")
 
-    print(f"[*] Preparing download: {zip_path}...")
+    print(f"Preparing download: {zip_path}...")
     from google.colab import files
     files.download(str(zip_path))
