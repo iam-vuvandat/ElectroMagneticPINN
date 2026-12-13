@@ -5,10 +5,11 @@ import torch.optim as optim
 from training_engine.resolve_domain_net_key import resolve_domain_net_key
 from training_engine.pretrain_nu_networks import pretrain_nu_networks
 from training_engine.fit_nu_network_step import fit_nu_network_step
-from training_engine.compute_loss import compute_loss
+from training_engine.compute_loss import compute_loss, materialize_loss_breakdown
 from training_engine.train_adam import train_adam
 from training_engine.fpi_convergence_tracker import FPIConvergenceTracker
 from training_engine.adam_convergence_tracker import AdamConvergenceTracker
+
 
 class TrainingManager:
     def __init__(self, electro_magnetic_pinn):
@@ -22,7 +23,11 @@ class TrainingManager:
 
         model = self.electro_magnetic_pinn.pinn_architecture_instance
 
-        self.optimizer_adam = optim.Adam(model.networks.parameters(), lr=self.base_learning_rate_adam)
+        self.optimizer_adam = optim.Adam(
+            model.networks.parameters(),
+            lr=self.base_learning_rate_adam,
+            fused=True
+        )
 
         fpi_eval_pts = int(getattr(t_cfg, 'fpi_eval_points_per_domain', 2000))
         self.fpi_tracker = FPIConvergenceTracker(
@@ -31,6 +36,7 @@ class TrainingManager:
         )
 
         self.last_loss_breakdown = {}
+        self.last_loss_tensors = {}
         self.last_nu_fit_metrics = {}
         self.completed_adam_epochs = 0
         self.global_step = 0
@@ -47,7 +53,7 @@ class TrainingManager:
                 patience=int(getattr(t_cfg, 'adam_l2_patience', 1)),
                 eval_initial_snapshot=bool(getattr(t_cfg, 'adam_l2_eval_initial_snapshot', False))
             )
-    
+
     @property
     def model(self):
         return self.electro_magnetic_pinn.pinn_architecture_instance
@@ -67,6 +73,9 @@ class TrainingManager:
     @property
     def visualizer_update_interval(self):
         return self.electro_magnetic_pinn.visualization_config.update_interval
+
+    def get_loss_breakdown(self):
+        return materialize_loss_breakdown(self)
 
     def pretrain_nu_networks(self, domains_data, epochs=None, lr=None):
         return pretrain_nu_networks(self, domains_data, epochs=epochs, lr=lr)

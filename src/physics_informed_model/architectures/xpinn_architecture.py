@@ -18,26 +18,36 @@ class XPINNArchitecture(nn.Module):
 
     def __init__(self, electro_magnetic_pinn, input_dim=2, output_dim=1, domain_scale=None):
         super().__init__()
-        
+
         self.electro_magnetic_pinn = electro_magnetic_pinn
         self.input_dim = input_dim
         self.output_dim = output_dim
-        
+
         sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
         self.domain_scale = domain_scale if domain_scale is not None else sim_domain.L0
-        
+
         self.networks = nn.ModuleDict()
         self.nu_networks = nn.ModuleDict()
-        
+        self.domain_map = {}
+        self.key_alias_map = {}
+
         self.domain_count = sim_domain.get_domain_count()
         domains_list = sim_domain.domains_list
-        
+
         for domain in domains_list:
-            if getattr(domain, 'domain_name', '') == 'background':
+            d_name = getattr(domain, 'domain_name', '')
+            if d_name == 'background':
                 net_key = 'background'
             else:
                 net_key = f'domain_{domain.domain_id}'
-                
+
+            self.domain_map[net_key] = domain
+            self.key_alias_map[net_key] = net_key
+            if d_name:
+                self.key_alias_map[d_name] = net_key
+            if getattr(domain, 'domain_id', None) is not None:
+                self.key_alias_map[f'domain_{domain.domain_id}'] = net_key
+
             config = domain.network_config
             if config.fourier_features:
                 actual_input_dim = config.fourier_mapping_size * 2
@@ -45,7 +55,7 @@ class XPINNArchitecture(nn.Module):
                 self.register_buffer(f'B_matrix_{net_key}', B_mat)
             else:
                 actual_input_dim = self.input_dim
-                
+
             sub_net = self._build_single_network(actual_input_dim, config)
             self.networks[net_key] = sub_net
 
@@ -54,7 +64,7 @@ class XPINNArchitecture(nn.Module):
                 nu_config = getattr(domain, 'nu_network_config', SimpleNamespace(
                     hidden_layers=2, hidden_neurons=32, activation_function=nn.SiLU(), fourier_features=False
                 ))
-                
+
                 if getattr(nu_config, 'fourier_features', False):
                     actual_nu_input_dim = nu_config.fourier_mapping_size * 2
                     B_mat_nu = torch.randn((nu_config.fourier_mapping_size, self.input_dim)) * nu_config.fourier_sigma
@@ -64,7 +74,7 @@ class XPINNArchitecture(nn.Module):
 
                 nu_net = self._build_single_network(actual_nu_input_dim, nu_config)
                 self.nu_networks[net_key] = nu_net
-                
+
                 self._initialize_nu_network_constant(domain, net_key)
 
         self._initialize_weights()
@@ -74,7 +84,7 @@ class XPINNArchitecture(nn.Module):
         dummy_pts = torch.zeros((1, 2))
         nu_target_phys = domain.evaluate_reluctivity(dummy_pts, is_nonlinear=False).item()
         nu_target_star = max(nu_target_phys / sim_domain.nu0, 1e-6)
-        
+
         if nu_target_star < 20.0:
             target_raw = np.log(max(np.expm1(nu_target_star), 1e-12))
         else:
@@ -85,6 +95,6 @@ class XPINNArchitecture(nn.Module):
             if isinstance(module, nn.Linear):
                 nn.init.xavier_normal_(module.weight, gain=0.50)
                 nn.init.zeros_(module.bias)
-                
+
         last_linear = [m for m in net if isinstance(m, nn.Linear)][-1]
         nn.init.constant_(last_linear.bias, target_raw)

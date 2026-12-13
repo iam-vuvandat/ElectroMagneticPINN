@@ -19,30 +19,36 @@ def pretrain_nu_networks(training_manager_instance, domains_data, epochs=None, l
 
     nu_params = []
     for net in model.nu_networks.values():
-        nu_params.extend(net.parameters())
+        for p in net.parameters():
+            p.requires_grad_(True)
+            nu_params.append(p)
 
-    opt_nu = optim.Adam(nu_params, lr=lr)
+    opt_nu = optim.Adam(nu_params, lr=lr, fused=True)
     domains_dict = domains_data.get("domains", domains_data)
+
+    targets = []
+    with torch.no_grad():
+        for key, data in domains_dict.items():
+            domain = data["domain_object"]
+            net_key = resolve_domain_net_key(domain, model)
+            if net_key in model.nu_networks:
+                pts = data["interior_points"].to(device).detach()
+                if pts.shape[0] > 0:
+                    nu_target_phys = domain.evaluate_reluctivity(pts, is_nonlinear=False).to(device)
+                    nu_target_star = nu_target_phys / sim_domain.nu0
+                    targets.append((net_key, pts, nu_target_star.detach()))
+
+    if not targets:
+        return
 
     for _ in range(epochs):
         opt_nu.zero_grad(set_to_none=True)
         loss_pre = torch.tensor(0.0, device=device)
 
-        for key, data in domains_dict.items():
-            domain = data["domain_object"]
-            net_key = resolve_domain_net_key(domain, model)
-            if net_key in model.nu_networks:
-                pts = data["interior_points"].to(device)
+        for net_key, pts, nu_target_star in targets:
+            nu_pred_star = model.forward_nu_network(net_key, pts)
+            rel_err = (nu_pred_star - nu_target_star) / (nu_target_star + 1e-6)
+            loss_pre = loss_pre + torch.mean(rel_err ** 2)
 
-                if pts.shape[0] > 0:
-                    nu_pred_star = model.forward_nu_network(net_key, pts)
-                    nu_target_phys = domain.evaluate_reluctivity(pts, is_nonlinear=False).to(device)
-                    nu_target_star = nu_target_phys / sim_domain.nu0
-
-                    rel_err = (nu_pred_star - nu_target_star) / (nu_target_star + 1e-6)
-                    loss_domain = torch.mean(rel_err ** 2)
-                    loss_pre = loss_pre + loss_domain
-
-        if loss_pre.requires_grad:
-            loss_pre.backward()
-            opt_nu.step()
+        loss_pre.backward()
+        opt_nu.step()

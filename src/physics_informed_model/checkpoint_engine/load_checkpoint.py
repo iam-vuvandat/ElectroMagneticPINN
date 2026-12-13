@@ -10,7 +10,7 @@ from simulation_domain_engine.material_domain.material_domain import MaterialDom
 
 
 class _DeviceUnpickler(pickle.Unpickler):
-    def __init__(self, file, map_location="cpu"):
+    def __init__(self, file, map_location="cuda"):
         super().__init__(file)
         self.map_location = map_location
 
@@ -183,6 +183,9 @@ def _restore_legacy_domains_from_state_dict(sim, state_dict):
 
 
 def load_checkpoint(pinn_instance, filepath=None):
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA GPU is required to load ElectroMagneticPINN checkpoints.")
+
     path = resolve_checkpoint_filepath(filepath)
 
     if not path.exists():
@@ -195,7 +198,7 @@ def load_checkpoint(pinn_instance, filepath=None):
     if not path.exists():
         raise FileNotFoundError(f"Checkpoint file not found: {path}")
 
-    target_device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    target_device = torch.device("cuda")
 
     with open(path, "rb") as f:
         checkpoint_data = _DeviceUnpickler(f, map_location=target_device).load()

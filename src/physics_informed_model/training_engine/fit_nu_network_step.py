@@ -60,8 +60,10 @@ def fit_nu_network_step(training_manager_instance, domains_data, alpha_damping=N
 
     nu_params = []
     for k in targets_dict.keys():
-        nu_params.extend(model.nu_networks[k].parameters())
-    opt_nu = optim.Adam(nu_params, lr=lr)
+        for p in model.nu_networks[k].parameters():
+            p.requires_grad_(True)
+            nu_params.append(p)
+    opt_nu = optim.Adam(nu_params, lr=lr, fused=True)
 
     for _ in range(epochs):
         opt_nu.zero_grad(set_to_none=True)
@@ -83,8 +85,5 @@ def fit_nu_network_step(training_manager_instance, domains_data, alpha_damping=N
                 "net_rel_l2_nu": FPIConvergenceTracker.relative_l2(nu_pred_star, nu_tgt_clamped),
                 "net_rel_l2_mu": FPIConvergenceTracker.relative_l2(mu_pred, mu_tgt)
             }
-
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()
 
     return max_nu_diff

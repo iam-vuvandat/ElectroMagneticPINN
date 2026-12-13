@@ -15,6 +15,11 @@ def train_adam(
 ):
     model = training_manager_instance.model
     model.train()
+
+    if hasattr(model, 'nu_networks'):
+        for p in model.nu_networks.parameters():
+            p.requires_grad_(False)
+
     pinn = training_manager_instance.electro_magnetic_pinn
     t_cfg = getattr(pinn, 'training_config', None)
     s_cfg = getattr(pinn, 'sampler_config', None)
@@ -122,24 +127,43 @@ def train_adam(
             scheduler_adam.step()
 
         epoch_elapsed = time.perf_counter() - epoch_start_time
-
         training_manager_instance.completed_adam_epochs = epoch + 1
-        current_loss_value = loss.item()
+
+        is_log_step = ((epoch + 1) == 1 or (epoch + 1) % log_interval == 0)
+        is_vis_frame_step = (
+            training_manager_instance.visualizer is not None
+            and (epoch + 1) % training_manager_instance.visualizer_update_interval == 0
+        )
+        need_breakdown = (
+            is_log_step
+            or is_vis_frame_step
+            or training_manager_instance.visualizer is not None
+        )
+
+        if need_breakdown:
+            bd = training_manager_instance.get_loss_breakdown()
+            current_loss_value = bd["total"]
+        else:
+            bd = None
+            current_loss_value = loss.item() if target_loss_threshold is not None else None
 
         if training_manager_instance.visualizer:
             training_manager_instance.visualizer.record_history(
                 training_manager_instance.global_step,
                 current_loss_value,
-                loss_breakdown=training_manager_instance.last_loss_breakdown
+                loss_breakdown=bd
             )
 
         reached_target = (
             target_loss_threshold is not None
+            and current_loss_value is not None
             and current_loss_value <= float(target_loss_threshold)
         )
 
-        if (epoch + 1) == 1 or (epoch + 1) % log_interval == 0 or reached_target:
-            bd = training_manager_instance.last_loss_breakdown
+        if is_log_step or reached_target:
+            if bd is None:
+                bd = training_manager_instance.get_loss_breakdown()
+                current_loss_value = bd["total"]
             bc_val = bd.get('boundary_loss', 0.0)
             current_lr = training_manager_instance.optimizer_adam.param_groups[0]['lr']
             print(
@@ -159,15 +183,18 @@ def train_adam(
             )
 
         if training_manager_instance.visualizer and (
-            (epoch + 1) % training_manager_instance.visualizer_update_interval == 0
+            is_vis_frame_step
             or reached_target
             or l2_should_stop
         ):
+            if bd is None:
+                bd = training_manager_instance.get_loss_breakdown()
+                current_loss_value = bd["total"]
             training_manager_instance.visualizer.save_frame(
                 training_manager_instance.global_step,
                 current_loss_value,
                 domains_data,
-                loss_breakdown=training_manager_instance.last_loss_breakdown,
+                loss_breakdown=bd,
                 fpi_step=getattr(training_manager_instance, 'current_fpi_step', 0)
             )
 

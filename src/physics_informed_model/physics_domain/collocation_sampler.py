@@ -14,7 +14,7 @@ class CollocationSampler:
         elif electro_magnetic_pinn is not None and hasattr(electro_magnetic_pinn, 'computation_device'):
             self.device = electro_magnetic_pinn.computation_device
         else:
-            self.device = torch.device('cpu')
+            self.device = torch.device('cuda')
         self._budget_state = None
 
     def _draw_sobol_box(self, count, x_min, x_max, y_min, y_max):
@@ -597,10 +597,10 @@ class CollocationSampler:
                 ).detach().requires_grad_(True)
                 Az_s = model.forward_network(net_key, probe_pts)
                 nu_s_net = model.forward_nu_network(net_key, probe_pts) if (hasattr(model, 'nu_networks') and net_key in model.nu_networks) else None
-                nu_p = dom.evaluate_reluctivity(probe_pts, is_nonlinear=False).to(self.device)
+                nu_p = dom.evaluate_reluctivity(probe_pts, is_nonlinear=False)
                 hx, hy = dom.evaluate_magnetization_vector(probe_pts)
-                jz = dom.evaluate_current_density(probe_pts).to(self.device)
-                res = pde_eval.compute_linear_pde_residual(probe_pts, Az_s, nu_p, jz, hx.to(self.device), hy.to(self.device), nu_star_net=nu_s_net)
+                jz = dom.evaluate_current_density(probe_pts)
+                res = pde_eval.compute_linear_pde_residual(probe_pts, Az_s, nu_p, jz, hx, hy, nu_star_net=nu_s_net)
                 res_w = torch.abs(res.detach()).view(-1)
                 mean_r = float(torch.mean(res_w).item()) if res_w.numel() > 0 else 1e-8
                 del res, res_w, Az_s, probe_pts
@@ -683,10 +683,10 @@ class CollocationSampler:
                 ).detach().requires_grad_(True)
                 Az_s = model.forward_network(net_key, cand_pts)
                 nu_s_net = model.forward_nu_network(net_key, cand_pts) if (hasattr(model, 'nu_networks') and net_key in model.nu_networks) else None
-                nu_p = dom.evaluate_reluctivity(cand_pts, is_nonlinear=False).to(self.device)
+                nu_p = dom.evaluate_reluctivity(cand_pts, is_nonlinear=False)
                 hx, hy = dom.evaluate_magnetization_vector(cand_pts)
-                jz = dom.evaluate_current_density(cand_pts).to(self.device)
-                res = pde_eval.compute_linear_pde_residual(cand_pts, Az_s, nu_p, jz, hx.to(self.device), hy.to(self.device), nu_star_net=nu_s_net)
+                jz = dom.evaluate_current_density(cand_pts)
+                res = pde_eval.compute_linear_pde_residual(cand_pts, Az_s, nu_p, jz, hx, hy, nu_star_net=nu_s_net)
                 cand_det = cand_pts.detach()
                 res_mag = torch.abs(res.detach()).view(-1)
                 del res, Az_s, cand_pts
@@ -794,11 +794,12 @@ class CollocationSampler:
                 outer_pts = self.sample_domain_outer_surface_points(domain, actual_surface)
 
             key = 'background' if getattr(domain, 'domain_name', '') == 'background' else f'domain_{domain.domain_id}'
+            outer_view = outer_pts.detach().clone().requires_grad_(True)
             domains_data["domains"][key] = {
                 "domain_object": domain,
                 "interior_points": interior_pts.detach().clone().requires_grad_(True),
-                "outer_surface_points": outer_pts.detach().clone().requires_grad_(True),
-                "surface_points": outer_pts.detach().clone().requires_grad_(True)
+                "outer_surface_points": outer_view,
+                "surface_points": outer_view
             }
 
         for i in range(len(mat_domains)):
