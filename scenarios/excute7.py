@@ -52,7 +52,7 @@ def create_circle_polygon(center_x, center_y, radius, num_points):
 r_inner = 0.007
 r_outer = 0.010
 wire_radius = 0.0006
-air_clearance = 0.0002
+air_clearance = 0.001
 r_coil_inner = r_inner - air_clearance - wire_radius
 r_coil_outer = r_outer + air_clearance + wire_radius
 angles_deg = [-18.0, 0.0, 18.0]
