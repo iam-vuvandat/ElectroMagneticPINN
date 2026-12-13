@@ -206,8 +206,8 @@ iron_core.network_config.hidden_layers = 4
 iron_core.network_config.hidden_neurons = 64
 iron_core.network_config.activation_function = nn.Tanh()
 iron_core.network_config.fourier_features = True
-iron_core.network_config.fourier_sigma = 1.2
-iron_core.network_config.fourier_mapping_size = 128
+iron_core.network_config.fourier_sigma = 1.5
+iron_core.network_config.fourier_mapping_size = 256
 
 iron_core.nu_network_config.hidden_layers = 4
 iron_core.nu_network_config.hidden_neurons = 64
@@ -244,8 +244,8 @@ for w_name, w_outline, w_hole in window_air_specs:
     win_air.network_config.hidden_neurons = 64
     win_air.network_config.activation_function = nn.Tanh()
     win_air.network_config.fourier_features = True
-    win_air.network_config.fourier_sigma = 1.2
-    win_air.network_config.fourier_mapping_size = 128
+    win_air.network_config.fourier_sigma = 1.5
+    win_air.network_config.fourier_mapping_size = 256
     win_air.build_domain()
     print(f"[*] {w_name} section area: {win_air.section_area:.6e} m^2")
 
@@ -274,8 +274,8 @@ for c_name, c_outline, c_current in primary_specs:
     coil_dom.network_config.hidden_neurons = 64
     coil_dom.network_config.activation_function = nn.Tanh()
     coil_dom.network_config.fourier_features = True
-    coil_dom.network_config.fourier_sigma = 1.2
-    coil_dom.network_config.fourier_mapping_size = 128
+    coil_dom.network_config.fourier_sigma = 1.5
+    coil_dom.network_config.fourier_mapping_size = 256
     coil_dom.build_domain()
     print(f"[*] {c_name} area: {coil_dom.section_area:.6e} m^2 | Jz: {coil_dom.current_density:.6e} A/m^2")
 
@@ -291,8 +291,8 @@ bg_network_cfg = SimpleNamespace(
     hidden_neurons=128,
     activation_function=nn.Tanh(),
     fourier_features=True,
-    fourier_sigma=1.3,
-    fourier_mapping_size=128
+    fourier_sigma=1.5,
+    fourier_mapping_size=256
 )
 sim_domain.build_background_domain(
     domain_name="background",
