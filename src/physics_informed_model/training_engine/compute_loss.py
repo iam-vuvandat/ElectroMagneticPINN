@@ -138,15 +138,9 @@ def compute_loss(training_manager_instance, domains_data, update_relobralo=True,
         "loss_bc": total_bc_tensor
     }
 
-    scheduler = getattr(training_manager_instance, 'curriculum_scheduler', None)
     balancer = getattr(training_manager_instance, 'relobralo_balancer', None)
-    step = getattr(training_manager_instance, 'global_step', 0)
 
-    curr_lambdas = scheduler.get_weights(step=step, keys=raw_losses.keys()) if scheduler is not None else None
-
-    if curr_lambdas is not None:
-        lambdas = curr_lambdas
-    elif balancer is not None:
+    if balancer is not None:
         if update_relobralo:
             lambdas = balancer.update(raw_losses, is_resampling_step=is_resampling_step)
         else:

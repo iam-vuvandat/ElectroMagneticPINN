@@ -92,19 +92,9 @@ def save_checkpoint(pinn_instance, filepath=None):
             if tm and tm.optimizer_lbfgs
             else None
         ),
-        "curriculum_state_dict": (
-            tm.curriculum_scheduler.state_dict()
-            if tm and getattr(tm, "curriculum_scheduler", None)
-            else None
-        ),
         "relobralo_state_dict": (
             tm.relobralo_balancer.state_dict()
             if tm and getattr(tm, "relobralo_balancer", None)
-            else None
-        ),
-        "fpi_tracker_state_dict": (
-            tm.fpi_tracker.state_dict()
-            if tm and getattr(tm, "fpi_tracker", None)
             else None
         ),
         "completed_adam_epochs": getattr(tm, "completed_adam_epochs", 0) if tm else 0,

@@ -286,13 +286,6 @@ def load_checkpoint(pinn_instance, filepath=None):
                 checkpoint_data["optimizer_lbfgs_state_dict"]
             )
         if (
-            checkpoint_data.get("curriculum_state_dict")
-            and getattr(tm, "curriculum_scheduler", None)
-        ):
-            tm.curriculum_scheduler.load_state_dict(
-                checkpoint_data["curriculum_state_dict"]
-            )
-        if (
             checkpoint_data.get("relobralo_state_dict")
             and getattr(tm, "relobralo_balancer", None)
         ):
@@ -312,13 +305,6 @@ def load_checkpoint(pinn_instance, filepath=None):
                 tm.adam_tracker = AdamConvergenceTracker(electro_magnetic_pinn=pinn_instance)
             tm.adam_tracker.load_state_dict(
                 checkpoint_data["adam_tracker_state_dict"]
-            )
-        if (
-            checkpoint_data.get("fpi_tracker_state_dict")
-            and getattr(tm, "fpi_tracker", None)
-        ):
-            tm.fpi_tracker.load_state_dict(
-                checkpoint_data["fpi_tracker_state_dict"]
             )
         tm.completed_adam_epochs = checkpoint_data.get(
             "completed_adam_epochs", 0
