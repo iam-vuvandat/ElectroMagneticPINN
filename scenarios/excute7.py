@@ -93,8 +93,8 @@ sim_domain.boundary.training_config.number_of_boundary_points = 1500
 sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
 pinn_model.sampler_config.dynamic_resampling = True
-pinn_model.sampler_config.resample_interval = 500
-pinn_model.sampler_config.enable_budget_incremental_sampling = True
+pinn_model.sampler_config.resample_interval = 1000
+pinn_model.sampler_config.enable_budget_incremental_sampling = False
 pinn_model.sampler_config.total_point_budget = 35000
 pinn_model.sampler_config.initial_budget_ratio = 0.4
 pinn_model.sampler_config.incremental_start_epoch = 2000
@@ -134,8 +134,8 @@ pinn_model.training_config.fpi_net_fit_tolerance = 3e-2
 pinn_model.training_config.number_of_adam_epochs = total_adam_epochs
 pinn_model.training_config.linear_warmup_epochs_ratio = epochs_warmup_target / total_adam_epochs
 
-pinn_model.training_config.adam_learning_rate = 1e-3
-pinn_model.training_config.adam_eta_min = 1e-4
+pinn_model.training_config.adam_learning_rate = 5e-4
+pinn_model.training_config.adam_eta_min = 5e-5
 pinn_model.training_config.fpi_lr_begin = 2.5e-5
 pinn_model.training_config.fpi_lr_finish = 1e-5
 pinn_model.training_config.target_loss_threshold = 1e-6
