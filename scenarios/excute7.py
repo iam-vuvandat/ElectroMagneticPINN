@@ -220,12 +220,12 @@ for c_name, c_outline, c_current in coil_specs:
     coil_dom.training_config.number_of_interior_points = 400
     coil_dom.training_config.number_of_surface_points = 800
 
-    coil_dom.network_config.hidden_layers = 3
-    coil_dom.network_config.hidden_neurons = 32
+    coil_dom.network_config.hidden_layers = 4
+    coil_dom.network_config.hidden_neurons = 64
     coil_dom.network_config.activation_function = nn.Tanh()
     coil_dom.network_config.fourier_features = True
-    coil_dom.network_config.fourier_sigma = 0.25
-    coil_dom.network_config.fourier_mapping_size = 32
+    coil_dom.network_config.fourier_sigma = 1.0
+    coil_dom.network_config.fourier_mapping_size = 64
     coil_dom.build_domain()
     print(f"Domain '{c_name}' section area: {coil_dom.section_area:.6e} m^2, current density Jz: {coil_dom.current_density:.6e} A/m^2.")
 
