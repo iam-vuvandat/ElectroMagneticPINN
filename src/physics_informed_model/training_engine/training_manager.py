@@ -18,7 +18,6 @@ class TrainingManager:
         t_cfg = self.electro_magnetic_pinn.training_config
 
         self.base_learning_rate_adam = getattr(t_cfg, 'adam_learning_rate', 1e-3)
-        self.adam_lr_scheduler = getattr(t_cfg, 'adam_lr_scheduler', 'linear')
         self.target_loss_threshold = getattr(t_cfg, 'target_loss_threshold', 1e-5)
 
         model = self.electro_magnetic_pinn.pinn_architecture_instance

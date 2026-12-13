@@ -37,7 +37,6 @@ def train_adam(
     base_lr = float(lr_begin) if lr_begin is not None else default_lr_begin
     eta_min = float(lr_finish) if lr_finish is not None else default_lr_finish
 
-    scheduler_mode = str(getattr(t_cfg, 'adam_lr_scheduler', getattr(training_manager_instance, 'adam_lr_scheduler', 'linear'))).lower()
     max_clip_norm = getattr(t_cfg, 'grad_clip_max_norm', 1.0)
     max_non_finite_streak = getattr(t_cfg, 'max_non_finite_streak', 5)
     log_interval = getattr(t_cfg, 'adam_log_interval', 100)
@@ -65,22 +64,11 @@ def train_adam(
         param_group['lr'] = base_lr
 
     total_iters = max(int(epochs), 1)
-    if scheduler_mode == 'linear':
-        end_factor = min(max(eta_min / max(base_lr, 1e-12), 0.0), 1.0)
-        scheduler_adam = optim.lr_scheduler.LinearLR(
-            training_manager_instance.optimizer_adam,
-            start_factor=1.0,
-            end_factor=end_factor,
-            total_iters=total_iters
-        )
-    elif scheduler_mode == 'cosine':
-        scheduler_adam = optim.lr_scheduler.CosineAnnealingLR(
-            training_manager_instance.optimizer_adam,
-            T_max=total_iters,
-            eta_min=eta_min
-        )
-    else:
-        scheduler_adam = None
+    scheduler_adam = optim.lr_scheduler.CosineAnnealingLR(
+        training_manager_instance.optimizer_adam,
+        T_max=total_iters,
+        eta_min=eta_min
+    )
 
     stop_reason = f"Completed all {epochs} epochs."
     non_finite_streak = 0
@@ -123,8 +111,7 @@ def train_adam(
         if max_clip_norm > 0.0:
             torch.nn.utils.clip_grad_norm_(model.networks.parameters(), max_norm=max_clip_norm)
         training_manager_instance.optimizer_adam.step()
-        if scheduler_adam is not None:
-            scheduler_adam.step()
+        scheduler_adam.step()
 
         epoch_elapsed = time.perf_counter() - epoch_start_time
         training_manager_instance.completed_adam_epochs = epoch + 1

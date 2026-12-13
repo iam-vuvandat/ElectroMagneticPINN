@@ -44,7 +44,6 @@ class ElectroMagneticPINN:
             adam_eta_min=1e-6,
             fpi_lr_begin=3e-4,
             fpi_lr_finish=1e-5,
-            adam_lr_scheduler="linear",
             number_of_adam_epochs=2500,
             target_loss_threshold=1e-5,
 
@@ -191,7 +190,7 @@ class ElectroMagneticPINN:
                 from physics_domain.collocation_sampler import CollocationSampler
                 self.collocation_sampler_instance = CollocationSampler(
                     electro_magnetic_pinn=self,
-                    device=getattr(self, 'computation_device', torch.device('cpu'))
+                    device=getattr(self, 'computation_device', torch.device('cuda'))
                 )
             domains_data = self.collocation_sampler_instance.generate_all_domain_points()
 
@@ -203,6 +202,6 @@ class ElectroMagneticPINN:
             from physics_domain.collocation_sampler import CollocationSampler
             self.collocation_sampler_instance = CollocationSampler(
                 electro_magnetic_pinn=self,
-                device=getattr(self, 'computation_device', torch.device('cpu'))
+                device=getattr(self, 'computation_device', torch.device('cuda'))
             )
         return self.collocation_sampler_instance.get_training_points_count(domains_data=domains_data)

@@ -134,11 +134,10 @@ pinn_model.training_config.fpi_net_fit_tolerance = 3e-2
 pinn_model.training_config.number_of_adam_epochs = total_adam_epochs
 pinn_model.training_config.linear_warmup_epochs_ratio = epochs_warmup_target / total_adam_epochs
 
-pinn_model.training_config.adam_learning_rate = 5e-4
-pinn_model.training_config.adam_eta_min = 5e-5
+pinn_model.training_config.adam_learning_rate = 1e-3
+pinn_model.training_config.adam_eta_min = 1e-4
 pinn_model.training_config.fpi_lr_begin = 2.5e-5
 pinn_model.training_config.fpi_lr_finish = 1e-5
-pinn_model.training_config.adam_lr_scheduler = "linear"
 pinn_model.training_config.target_loss_threshold = 1e-6
 pinn_model.training_config.grad_clip_max_norm = 1.0
 pinn_model.training_config.max_non_finite_streak = 5
@@ -221,12 +220,12 @@ for c_name, c_outline, c_current in coil_specs:
     coil_dom.training_config.number_of_interior_points = 400
     coil_dom.training_config.number_of_surface_points = 800
 
-    coil_dom.network_config.hidden_layers = 4
-    coil_dom.network_config.hidden_neurons = 64
+    coil_dom.network_config.hidden_layers = 3
+    coil_dom.network_config.hidden_neurons = 32
     coil_dom.network_config.activation_function = nn.Tanh()
     coil_dom.network_config.fourier_features = True
-    coil_dom.network_config.fourier_sigma = 1.5
-    coil_dom.network_config.fourier_mapping_size = 256
+    coil_dom.network_config.fourier_sigma = 0.25
+    coil_dom.network_config.fourier_mapping_size = 32
     coil_dom.build_domain()
     print(f"[*] {c_name} area: {coil_dom.section_area:.6e} m^2 | Jz: {coil_dom.current_density:.6e} A/m^2")
 
