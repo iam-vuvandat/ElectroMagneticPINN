@@ -23,7 +23,6 @@ class ElectroMagneticPINN:
         self.sampler_config = SimpleNamespace(
             dynamic_resampling=True,
             resample_interval=100,
-            resample_points_before_lbfgs_stage=True,
             enable_budget_incremental_sampling=False,
             total_point_budget=30000,
             initial_budget_ratio=0.4,
@@ -39,15 +38,7 @@ class ElectroMagneticPINN:
         self.training_config = SimpleNamespace(
             enable_linear_warmup_stage=True,
             enable_nonlinear_adaptation_stage=True,
-            enable_lbfgs_refinement_stage=True,
-            enable_lbfgs_after_warmup=False,
-            enable_lbfgs_after_fpi_step=False,
             linear_warmup_epochs_ratio=0.3,
-
-            enable_relobralo=False,
-            relobralo_alpha=0.999,
-            relobralo_temperature=0.1,
-            relobralo_rho=0.999,
 
             adam_learning_rate=1e-3,
             adam_eta_min=1e-6,
@@ -81,17 +72,7 @@ class ElectroMagneticPINN:
 
             grad_clip_max_norm=1.0,
             max_non_finite_streak=5,
-            adam_log_interval=100,
-            lbfgs_log_interval=25,
-
-            lbfgs_learning_rate=0.5,
-            number_of_lbfgs_iterations=1500,
-            lbfgs_warmup_iterations=1500,
-            lbfgs_fpi_step_iterations=1500,
-            lbfgs_maximum_evaluations=2500,
-            lbfgs_tolerance_gradient=1e-12,
-            lbfgs_tolerance_change=1e-12,
-            lbfgs_history_size=50
+            adam_log_interval=100
         )
         
         self.visualization_config = SimpleNamespace(

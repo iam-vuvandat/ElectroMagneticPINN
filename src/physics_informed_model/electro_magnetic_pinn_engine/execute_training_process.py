@@ -41,8 +41,6 @@ def execute_training_process(pinn_instance):
         warmup_lr_begin = getattr(t_cfg, 'adam_learning_rate', 1e-3)
         warmup_lr_finish = getattr(t_cfg, 'adam_eta_min', 1e-6)
         print(f"\n--- [STAGE 1A] Adam Linear Warm-up ({epochs_warmup} Epochs, LR: {warmup_lr_begin} -> {warmup_lr_finish}) ---")
-        if getattr(tm, 'relobralo_balancer', None) is not None:
-            tm.relobralo_balancer.reset_anchors(reset_weights=False)
         domains_data = tm.train_adam(
             epochs=epochs_warmup,
             domains_data=domains_data,
@@ -52,12 +50,6 @@ def execute_training_process(pinn_instance):
             lr_begin=warmup_lr_begin,
             lr_finish=warmup_lr_finish
         )
-
-        if getattr(t_cfg, 'enable_lbfgs_after_warmup', False):
-            lbfgs_warmup_iters = int(getattr(t_cfg, 'lbfgs_warmup_iterations', getattr(t_cfg, 'number_of_lbfgs_iterations', 1500)))
-            if lbfgs_warmup_iters > 0:
-                print(f"\n--- [STAGE 1A-LBFGS] L-BFGS Warm-up Refinement ({lbfgs_warmup_iters} Iterations) ---")
-                domains_data = tm.train_lbfgs(max_iterations=lbfgs_warmup_iters, domains_data=domains_data)
 
     enable_fpi_l2 = bool(getattr(t_cfg, 'enable_fpi_l2_evaluation', True))
 
@@ -132,8 +124,6 @@ def execute_training_process(pinn_instance):
                 )
                 break
 
-            if getattr(tm, 'relobralo_balancer', None) is not None:
-                tm.relobralo_balancer.reset_anchors(reset_weights=False)
             domains_data = tm.train_adam(
                 epochs=epochs_per_fpi,
                 domains_data=domains_data,
@@ -143,20 +133,6 @@ def execute_training_process(pinn_instance):
                 lr_begin=fpi_lr_begin,
                 lr_finish=fpi_lr_finish
             )
-
-            if getattr(t_cfg, 'enable_lbfgs_after_fpi_step', False):
-                lbfgs_fpi_iters = int(getattr(t_cfg, 'lbfgs_fpi_step_iterations', getattr(t_cfg, 'number_of_lbfgs_iterations', 1500)))
-                if lbfgs_fpi_iters > 0:
-                    print(f"\n--- [STAGE 1B-LBFGS] L-BFGS FPI Step Refinement ({lbfgs_fpi_iters} Iterations) ---")
-                    domains_data = tm.train_lbfgs(max_iterations=lbfgs_fpi_iters, domains_data=domains_data)
-
-    if getattr(t_cfg, 'enable_lbfgs_refinement_stage', True) and t_cfg.number_of_lbfgs_iterations > 0:
-        if getattr(pinn_instance.sampler_config, 'resample_points_before_lbfgs_stage', True):
-            domains_data = resample_data_fn()
-
-        lbfgs_iters = int(t_cfg.number_of_lbfgs_iterations)
-        print(f"\n--- [STAGE 2] L-BFGS Refinement ({lbfgs_iters} Iterations) ---")
-        tm.train_lbfgs(max_iterations=lbfgs_iters, domains_data=domains_data)
 
     if enable_fpi_l2 and getattr(tm, 'fpi_tracker', None) is not None:
         tm.fpi_tracker.evaluate_against_bh_reference()

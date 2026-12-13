@@ -7,8 +7,6 @@ from training_engine.pretrain_nu_networks import pretrain_nu_networks
 from training_engine.fit_nu_network_step import fit_nu_network_step
 from training_engine.compute_loss import compute_loss
 from training_engine.train_adam import train_adam
-from training_engine.train_lbfgs import train_lbfgs
-from training_engine.relobralo_balancer import ReLoBRaLoBalancer
 from training_engine.fpi_convergence_tracker import FPIConvergenceTracker
 from training_engine.adam_convergence_tracker import AdamConvergenceTracker
 
@@ -21,39 +19,10 @@ class TrainingManager:
         self.base_learning_rate_adam = getattr(t_cfg, 'adam_learning_rate', 1e-3)
         self.adam_lr_scheduler = getattr(t_cfg, 'adam_lr_scheduler', 'linear')
         self.target_loss_threshold = getattr(t_cfg, 'target_loss_threshold', 1e-5)
-        self.lbfgs_learning_rate = getattr(t_cfg, 'lbfgs_learning_rate', 0.5)
-        self.lbfgs_maximum_iterations = getattr(t_cfg, 'number_of_lbfgs_iterations', 1500)
-        self.lbfgs_maximum_evaluations = getattr(t_cfg, 'lbfgs_maximum_evaluations', 2500)
-        self.lbfgs_tolerance_gradient = getattr(t_cfg, 'lbfgs_tolerance_gradient', 1e-12)
-        self.lbfgs_tolerance_change = getattr(t_cfg, 'lbfgs_tolerance_change', 1e-12)
-        self.lbfgs_history_size = getattr(t_cfg, 'lbfgs_history_size', 50)
 
         model = self.electro_magnetic_pinn.pinn_architecture_instance
 
         self.optimizer_adam = optim.Adam(model.networks.parameters(), lr=self.base_learning_rate_adam)
-
-        self.optimizer_lbfgs = optim.LBFGS(
-            model.networks.parameters(),
-            lr=self.lbfgs_learning_rate,
-            max_iter=self.lbfgs_maximum_iterations,
-            max_eval=self.lbfgs_maximum_evaluations,
-            tolerance_grad=self.lbfgs_tolerance_gradient,
-            tolerance_change=self.lbfgs_tolerance_change,
-            history_size=self.lbfgs_history_size,
-            line_search_fn="strong_wolfe"
-        )
-
-        balancer_keys = ("loss_pde", "loss_a", "loss_bn", "loss_ht", "loss_bc")
-
-        self.enable_relobralo = bool(getattr(t_cfg, 'enable_relobralo', False))
-        self.relobralo_balancer = None
-        if self.enable_relobralo:
-            self.relobralo_balancer = ReLoBRaLoBalancer(
-                keys=balancer_keys,
-                alpha=float(getattr(t_cfg, 'relobralo_alpha', 0.999)),
-                temperature=float(getattr(t_cfg, 'relobralo_temperature', 0.1)),
-                rho=float(getattr(t_cfg, 'relobralo_rho', 0.999))
-            )
 
         fpi_eval_pts = int(getattr(t_cfg, 'fpi_eval_points_per_domain', 2000))
         self.fpi_tracker = FPIConvergenceTracker(
@@ -105,13 +74,8 @@ class TrainingManager:
     def fit_nu_network_step(self, domains_data, alpha_damping=None, epochs=None, lr=None):
         return fit_nu_network_step(self, domains_data, alpha_damping=alpha_damping, epochs=epochs, lr=lr)
 
-    def compute_loss(self, domains_data, update_relobralo=True, is_resampling_step=False):
-        return compute_loss(
-            self,
-            domains_data,
-            update_relobralo=update_relobralo,
-            is_resampling_step=is_resampling_step
-        )
+    def compute_loss(self, domains_data):
+        return compute_loss(self, domains_data)
 
     def train_adam(
         self,
@@ -133,6 +97,3 @@ class TrainingManager:
             lr_begin=lr_begin,
             lr_finish=lr_finish
         )
-
-    def train_lbfgs(self, max_iterations, domains_data):
-        return train_lbfgs(self, max_iterations, domains_data)

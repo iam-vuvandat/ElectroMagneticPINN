@@ -85,34 +85,26 @@ def train_adam(
         epoch_start_time = time.perf_counter()
         training_manager_instance.global_step += 1
         current_global_ep = training_manager_instance.global_step - 1
-        is_resampling_step = False
 
         if budget_mode:
             if current_global_ep < inc_start_p:
                 if dynamic_resampling and current_global_ep > 0 and current_global_ep % resample_interval == 0:
                     domains_data = sampler.refresh_base_points()
-                    is_resampling_step = True
             else:
                 if (current_global_ep - inc_start_p) % inc_interval_n == 0:
                     active_before = sampler.get_active_total_points()
                     if active_before < total_budget_q:
                         domains_data = sampler.incremental_rad_step(step_points=inc_step_m)
                         active_after = sampler.get_active_total_points()
-                        is_resampling_step = True
                         print(
                             f"[RAD Budget Step @ Epoch {current_global_ep}] "
                             f"Added +{active_after - active_before} pts -> Active: {active_after}/{total_budget_q}"
                         )
         elif dynamic_resampling and resample_fn and epoch > 0 and epoch % resample_interval == 0:
             domains_data = resample_fn()
-            is_resampling_step = True
 
         training_manager_instance.optimizer_adam.zero_grad(set_to_none=True)
-        loss = training_manager_instance.compute_loss(
-            domains_data,
-            update_relobralo=True,
-            is_resampling_step=is_resampling_step
-        )
+        loss = training_manager_instance.compute_loss(domains_data)
 
         if not torch.isfinite(loss):
             non_finite_streak += 1
@@ -150,28 +142,13 @@ def train_adam(
             bd = training_manager_instance.last_loss_breakdown
             bc_val = bd.get('boundary_loss', 0.0)
             current_lr = training_manager_instance.optimizer_adam.param_groups[0]['lr']
-            if getattr(training_manager_instance, 'relobralo_balancer', None) is not None:
-                lmb = bd.get('relobralo_lambdas', {})
-                has_bc = 'loss_bc' in lmb
-                bc_str = f" | BC = {bc_val:.2e}" if has_bc else ""
-                lmb_keys_label = "Lambda(pde/a/bn/ht/bc)" if has_bc else "Lambda(pde/a/bn/ht)"
-                lmb_bc_str = f"/{lmb.get('loss_bc', 1.0):.2f}" if has_bc else ""
-                print(
-                    f"Adam Epoch {epoch + 1:05d} | LR = {current_lr:.2e} | Total = {current_loss_value:.4e} | "
-                    f"PDE = {bd.get('pde_loss', 0.0):.3e} | "
-                    f"IF(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e}"
-                    f"{bc_str} | "
-                    f"{lmb_keys_label} = {lmb.get('loss_pde', 1.0):.2f}/{lmb.get('loss_a', 1.0):.2f}/{lmb.get('loss_bn', 1.0):.2f}/{lmb.get('loss_ht', 1.0):.2f}{lmb_bc_str} | "
-                    f"Time = {epoch_elapsed * 1000.0:.2f}ms"
-                )
-            else:
-                print(
-                    f"Adam Epoch {epoch + 1:05d} | LR = {current_lr:.2e} | Total = {current_loss_value:.4e} | "
-                    f"PDE = {bd.get('pde_loss', 0.0):.3e} | "
-                    f"IF(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e} | "
-                    f"BC = {bc_val:.2e} | "
-                    f"Time = {epoch_elapsed * 1000.0:.2f}ms"
-                )
+            print(
+                f"Adam Epoch {epoch + 1:05d} | LR = {current_lr:.2e} | Total = {current_loss_value:.4e} | "
+                f"PDE = {bd.get('pde_loss', 0.0):.3e} | "
+                f"IF(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e} | "
+                f"BC = {bc_val:.2e} | "
+                f"Time = {epoch_elapsed * 1000.0:.2f}ms"
+            )
 
         l2_should_stop = False
         l2_metric_val = None

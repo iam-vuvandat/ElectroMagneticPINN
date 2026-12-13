@@ -279,20 +279,6 @@ def load_checkpoint(pinn_instance, filepath=None):
                 checkpoint_data["optimizer_adam_state_dict"]
             )
         if (
-            checkpoint_data.get("optimizer_lbfgs_state_dict")
-            and tm.optimizer_lbfgs
-        ):
-            tm.optimizer_lbfgs.load_state_dict(
-                checkpoint_data["optimizer_lbfgs_state_dict"]
-            )
-        if (
-            checkpoint_data.get("relobralo_state_dict")
-            and getattr(tm, "relobralo_balancer", None)
-        ):
-            tm.relobralo_balancer.load_state_dict(
-                checkpoint_data["relobralo_state_dict"]
-            )
-        if (
             checkpoint_data.get("fpi_tracker_state_dict")
             and getattr(tm, "fpi_tracker", None)
         ):

@@ -87,16 +87,6 @@ def save_checkpoint(pinn_instance, filepath=None):
             if tm and getattr(tm, "adam_tracker", None)
             else None
         ),
-        "optimizer_lbfgs_state_dict": (
-            tm.optimizer_lbfgs.state_dict()
-            if tm and tm.optimizer_lbfgs
-            else None
-        ),
-        "relobralo_state_dict": (
-            tm.relobralo_balancer.state_dict()
-            if tm and getattr(tm, "relobralo_balancer", None)
-            else None
-        ),
         "completed_adam_epochs": getattr(tm, "completed_adam_epochs", 0) if tm else 0,
         "global_step": getattr(tm, "global_step", 0) if tm else 0,
         "current_fpi_step": getattr(tm, "current_fpi_step", 0) if tm else 0,

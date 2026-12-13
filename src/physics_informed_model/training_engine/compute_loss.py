@@ -2,7 +2,7 @@ import torch
 from training_engine.resolve_domain_net_key import resolve_domain_net_key
 
 
-def compute_loss(training_manager_instance, domains_data, update_relobralo=True, is_resampling_step=False):
+def compute_loss(training_manager_instance, domains_data):
     model = training_manager_instance.model
     device = next(model.parameters()).device
     dummy_param = next(model.parameters())
@@ -130,30 +130,12 @@ def compute_loss(training_manager_instance, domains_data, update_relobralo=True,
             w_bc = float(getattr(boundary_obj.training_config, 'boundary_loss_weight', 1.0))
             total_bc_tensor = w_bc * raw_bc_loss
 
-    raw_losses = {
-        "loss_pde": total_pde_tensor,
-        "loss_a": total_az_tensor,
-        "loss_bn": total_bn_tensor,
-        "loss_ht": total_ht_tensor,
-        "loss_bc": total_bc_tensor
-    }
-
-    balancer = getattr(training_manager_instance, 'relobralo_balancer', None)
-
-    if balancer is not None:
-        if update_relobralo:
-            lambdas = balancer.update(raw_losses, is_resampling_step=is_resampling_step)
-        else:
-            lambdas = balancer.get_weights(raw_losses.keys())
-    else:
-        lambdas = {k: 1.0 for k in raw_losses.keys()}
-
     total_loss = (
-        lambdas["loss_pde"] * total_pde_tensor
-        + lambdas["loss_a"] * total_az_tensor
-        + lambdas["loss_bn"] * total_bn_tensor
-        + lambdas["loss_ht"] * total_ht_tensor
-        + lambdas.get("loss_bc", 1.0) * total_bc_tensor
+        total_pde_tensor
+        + total_az_tensor
+        + total_bn_tensor
+        + total_ht_tensor
+        + total_bc_tensor
     )
 
     training_manager_instance.last_loss_breakdown = {
@@ -163,7 +145,6 @@ def compute_loss(training_manager_instance, domains_data, update_relobralo=True,
         "interface_Ht": ht_if_sum,
         "boundary_loss": total_bc_tensor.item(),
         "weighted_interface": weighted_if_sum,
-        "relobralo_lambdas": dict(lambdas),
         "total": total_loss.item()
     }
 
