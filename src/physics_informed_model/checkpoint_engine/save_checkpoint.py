@@ -68,7 +68,6 @@ def save_checkpoint(pinn_instance, filepath=None):
     tm = pinn_instance.training_manager_instance
     sim = pinn_instance.simulation_domain_engine_instance
     vis = pinn_instance.visualizer_instance
-    sampler = getattr(pinn_instance, "collocation_sampler_instance", None)
     boundary_obj = getattr(sim, "boundary", None) if sim else None
 
     checkpoint_data = {
@@ -80,11 +79,6 @@ def save_checkpoint(pinn_instance, filepath=None):
         "fpi_tracker_state_dict": (
             tm.fpi_tracker.state_dict()
             if tm and getattr(tm, "fpi_tracker", None)
-            else None
-        ),
-        "adam_tracker_state_dict": (
-            tm.adam_tracker.state_dict()
-            if tm and getattr(tm, "adam_tracker", None)
             else None
         ),
         "completed_adam_epochs": getattr(tm, "completed_adam_epochs", 0) if tm else 0,
@@ -100,7 +94,6 @@ def save_checkpoint(pinn_instance, filepath=None):
         "boundary_physics_config": boundary_obj.physics_config if boundary_obj else None,
         "boundary_training_config": boundary_obj.training_config if boundary_obj else None,
         "domains_specs": _serialize_domains_specs(sim),
-        "sampler_budget_state": getattr(sampler, "_budget_state", None) if sampler else None,
         "visualizer_frame_paths": list(getattr(vis, "frame_paths", [])) if vis else [],
         "loss_history": vis.loss_history if vis else [],
         "epoch_history": vis.epoch_history if vis else [],
@@ -109,11 +102,6 @@ def save_checkpoint(pinn_instance, filepath=None):
         "bn_loss_history": getattr(vis, "bn_loss_history", []) if vis else [],
         "ht_loss_history": getattr(vis, "ht_loss_history", []) if vis else [],
         "bc_loss_history": getattr(vis, "bc_loss_history", []) if vis else [],
-        "w_pde_history": getattr(vis, "w_pde_history", []) if vis else [],
-        "w_az_history": getattr(vis, "w_az_history", []) if vis else [],
-        "w_bn_history": getattr(vis, "w_bn_history", []) if vis else [],
-        "w_ht_history": getattr(vis, "w_ht_history", []) if vis else [],
-        "w_bc_history": getattr(vis, "w_bc_history", []) if vis else [],
     }
 
     checkpoint_data = _move_tensors_to_cpu(checkpoint_data)

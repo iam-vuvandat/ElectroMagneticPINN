@@ -50,18 +50,6 @@ def _copy_namespace(src_ns, dst_ns):
         setattr(dst_ns, key, copy.deepcopy(val))
 
 
-def _move_tensors_to_device(obj, device):
-    if isinstance(obj, torch.Tensor):
-        return obj.to(device)
-    if isinstance(obj, dict):
-        return {k: _move_tensors_to_device(v, device) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [_move_tensors_to_device(v, device) for v in obj]
-    if isinstance(obj, tuple):
-        return tuple(_move_tensors_to_device(v, device) for v in obj)
-    return obj
-
-
 def _infer_network_config_from_state_dict(state_dict, prefix, net_key):
     b_key = f"B_matrix_{net_key}" if prefix == "networks" else f"B_matrix_nu_{net_key}"
     has_fourier = b_key in state_dict
@@ -253,28 +241,6 @@ def load_checkpoint(pinn_instance, filepath=None):
             checkpoint_data["model_state_dict"]
         )
 
-    sampler = getattr(pinn_instance, "collocation_sampler_instance", None)
-    if sampler and checkpoint_data.get("sampler_budget_state") is not None:
-        budget_state = _move_tensors_to_device(
-            checkpoint_data["sampler_budget_state"], target_device
-        )
-        if sim and "domains" in budget_state:
-            dom_by_key = {}
-            for dom in sim.domains_list:
-                k = "background" if getattr(dom, "domain_name", "") == "background" else f"domain_{dom.domain_id}"
-                dom_by_key[k] = dom
-            for k, entry in budget_state["domains"].items():
-                if k in dom_by_key:
-                    entry["domain_object"] = dom_by_key[k]
-            for pair_key, p_entry in budget_state.get("shared_interfaces", {}).items():
-                ka = p_entry.get("key_a")
-                kb = p_entry.get("key_b")
-                if ka in dom_by_key:
-                    p_entry["domain_a"] = dom_by_key[ka]
-                if kb in dom_by_key:
-                    p_entry["domain_b"] = dom_by_key[kb]
-        sampler._budget_state = budget_state
-
     tm = pinn_instance.training_manager_instance
     if tm:
         if checkpoint_data.get("optimizer_adam_state_dict") and tm.optimizer_adam:
@@ -287,13 +253,6 @@ def load_checkpoint(pinn_instance, filepath=None):
         ):
             tm.fpi_tracker.load_state_dict(
                 checkpoint_data["fpi_tracker_state_dict"]
-            )
-        if checkpoint_data.get("adam_tracker_state_dict"):
-            if getattr(tm, "adam_tracker", None) is None:
-                from training_engine.adam_convergence_tracker import AdamConvergenceTracker
-                tm.adam_tracker = AdamConvergenceTracker(electro_magnetic_pinn=pinn_instance)
-            tm.adam_tracker.load_state_dict(
-                checkpoint_data["adam_tracker_state_dict"]
             )
         tm.completed_adam_epochs = checkpoint_data.get(
             "completed_adam_epochs", 0
@@ -311,11 +270,6 @@ def load_checkpoint(pinn_instance, filepath=None):
         vis.bn_loss_history = checkpoint_data.get("bn_loss_history", [])
         vis.ht_loss_history = checkpoint_data.get("ht_loss_history", [])
         vis.bc_loss_history = checkpoint_data.get("bc_loss_history", [])
-        vis.w_pde_history = checkpoint_data.get("w_pde_history", [])
-        vis.w_az_history = checkpoint_data.get("w_az_history", [])
-        vis.w_bn_history = checkpoint_data.get("w_bn_history", [])
-        vis.w_ht_history = checkpoint_data.get("w_ht_history", [])
-        vis.w_bc_history = checkpoint_data.get("w_bc_history", [])
 
     print(f"Checkpoint successfully loaded from: {path}")
     return pinn_instance

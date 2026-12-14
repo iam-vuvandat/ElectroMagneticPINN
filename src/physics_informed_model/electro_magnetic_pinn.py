@@ -22,19 +22,9 @@ class ElectroMagneticPINN:
     def __init__(self):
         self.sampler_config = SimpleNamespace(
             dynamic_resampling=True,
-            resample_interval=100,
-            enable_budget_incremental_sampling=False,
-            total_point_budget=30000,
-            initial_budget_ratio=0.4,
-            incremental_start_epoch=2000,
-            incremental_interval=200,
-            incremental_step_points=1000,
-            rad_gamma=1.0,
-            rad_floor_constant=0.5,
-            adaptive_candidate_multiplier=4,
-            domain_budget_weights=None
+            resample_interval=100
         )
-        
+
         self.training_config = SimpleNamespace(
             enable_linear_warmup_stage=True,
             enable_nonlinear_adaptation_stage=True,
@@ -46,14 +36,6 @@ class ElectroMagneticPINN:
             fpi_lr_finish=1e-5,
             number_of_adam_epochs=2500,
             target_loss_threshold=1e-5,
-
-            enable_adam_l2_evaluation=True,
-            adam_l2_eval_interval=1000,
-            adam_l2_eval_points_per_domain=2000,
-            adam_l2_metric="B",
-            adam_l2_tolerance=1e-3,
-            adam_l2_patience=1,
-            adam_l2_eval_initial_snapshot=False,
 
             fpi_outer_iterations=10,
             fpi_initial_alpha_damping=1.0,
@@ -73,7 +55,7 @@ class ElectroMagneticPINN:
             max_non_finite_streak=5,
             adam_log_interval=100
         )
-        
+
         self.visualization_config = SimpleNamespace(
             active=False,
             update_interval=200,
@@ -90,39 +72,39 @@ class ElectroMagneticPINN:
 
             contour_levels=60,
 
-            res_scale="log",          
-            res_vmin=1e-4,            
-            res_vmax=10.0,             
-            res_cmap="inferno",                                   
-            res_discrete_levels=[1e-4, 1e-3, 1e-2, 1e-1, 1.0, 10.0], 
+            res_scale="log",
+            res_vmin=1e-4,
+            res_vmax=10.0,
+            res_cmap="inferno",
+            res_discrete_levels=[1e-4, 1e-3, 1e-2, 1e-1, 1.0, 10.0],
 
             if_vmin=1e-7,
             if_vmax=1e-2,
             if_discrete_levels=[1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2],
 
-            mur_scale="linear",       
-            mur_vmin=0.0,             
-            mur_vmax=3000.0,          
-            mur_cmap="turbo",         
+            mur_scale="linear",
+            mur_vmin=0.0,
+            mur_vmax=3000.0,
+            mur_cmap="turbo",
 
-            az_scale="linear",        
-            az_vmin=-0.02,             
-            az_vmax=0.01,             
+            az_scale="linear",
+            az_vmin=-0.02,
+            az_vmax=0.01,
             az_cmap="jet",
 
-            b_mag_scale="linear",     
-            b_mag_vmin=0.0,           
-            b_mag_vmax=1.8,           
+            b_mag_scale="linear",
+            b_mag_vmin=0.0,
+            b_mag_vmax=1.8,
             b_mag_cmap="ansys_fem",
-            b_mag_unit="Tesla",             
-            b_mag_number_of_division=100,   
+            b_mag_unit="Tesla",
+            b_mag_number_of_division=100,
 
-            by_scale="linear",        
-            by_vmin=None,             
-            by_vmax=None,             
+            by_scale="linear",
+            by_vmin=None,
+            by_vmax=None,
             by_cmap="coolwarm"
         )
-        
+
         self.simulation_domain_engine_instance = SimulationDomain(electro_magnetic_pinn=self)
         self.pinn_architecture_instance = None
         self.training_manager_instance = None

@@ -2,7 +2,6 @@ import os
 import torch
 import numpy as np
 
-from training_engine.resolve_domain_net_key import resolve_domain_net_key
 from training_visualizer.save_frame import save_frame
 from training_visualizer.generate_gif import generate_gif
 from training_visualizer.generate_mp4 import generate_mp4
@@ -30,11 +29,6 @@ class TrainingVisualizer:
         self.bn_loss_history = []
         self.ht_loss_history = []
         self.bc_loss_history = []
-        self.w_pde_history = []
-        self.w_az_history = []
-        self.w_bn_history = []
-        self.w_ht_history = []
-        self.w_bc_history = []
 
         if not os.path.exists(self.output_directory):
             os.makedirs(self.output_directory)
@@ -54,7 +48,7 @@ class TrainingVisualizer:
         if loss_breakdown is None:
             loss_breakdown = {}
 
-        self.loss_history.append(float(loss_value))
+        self.loss_history.append(max(float(loss_value), 1e-16))
         self.epoch_history.append(int(epoch))
 
         pde_val = max(float(loss_breakdown.get('pde_loss', loss_value)), 1e-16)
@@ -68,12 +62,6 @@ class TrainingVisualizer:
         self.bn_loss_history.append(bn_val)
         self.ht_loss_history.append(ht_val)
         self.bc_loss_history.append(bc_val)
-
-        self.w_pde_history.append(1.0)
-        self.w_az_history.append(1.0)
-        self.w_bn_history.append(1.0)
-        self.w_ht_history.append(1.0)
-        self.w_bc_history.append(1.0)
 
     def save_frame(self, epoch, loss_value, domains_data, loss_breakdown=None, fpi_step=None):
         return save_frame(

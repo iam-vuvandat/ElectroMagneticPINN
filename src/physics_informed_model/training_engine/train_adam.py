@@ -22,14 +22,6 @@ def train_adam(
 
     pinn = training_manager_instance.electro_magnetic_pinn
     t_cfg = getattr(pinn, 'training_config', None)
-    s_cfg = getattr(pinn, 'sampler_config', None)
-    sampler = getattr(pinn, 'collocation_sampler_instance', None)
-
-    budget_mode = bool(getattr(s_cfg, 'enable_budget_incremental_sampling', False)) and sampler is not None
-    inc_start_p = int(getattr(s_cfg, 'incremental_start_epoch', 2000))
-    inc_interval_n = max(int(getattr(s_cfg, 'incremental_interval', 200)), 1)
-    inc_step_m = int(getattr(s_cfg, 'incremental_step_points', 1000))
-    total_budget_q = int(getattr(s_cfg, 'total_point_budget', 30000))
 
     default_lr_begin = float(getattr(t_cfg, 'adam_learning_rate', training_manager_instance.base_learning_rate_adam))
     default_lr_finish = float(getattr(t_cfg, 'adam_eta_min', 1e-6))
@@ -37,27 +29,14 @@ def train_adam(
     base_lr = float(lr_begin) if lr_begin is not None else default_lr_begin
     eta_min = float(lr_finish) if lr_finish is not None else default_lr_finish
 
-    max_clip_norm = getattr(t_cfg, 'grad_clip_max_norm', 1.0)
-    max_non_finite_streak = getattr(t_cfg, 'max_non_finite_streak', 5)
-    log_interval = getattr(t_cfg, 'adam_log_interval', 100)
+    max_clip_norm = float(getattr(t_cfg, 'grad_clip_max_norm', 1.0))
+    max_non_finite_streak = int(getattr(t_cfg, 'max_non_finite_streak', 5))
+    log_interval = int(getattr(t_cfg, 'adam_log_interval', 100))
     target_loss_threshold = getattr(
         t_cfg,
         'target_loss_threshold',
         getattr(training_manager_instance, 'target_loss_threshold', None)
     )
-
-    enable_adam_l2 = bool(getattr(t_cfg, 'enable_adam_l2_evaluation', True))
-    adam_eval_interval = max(int(getattr(t_cfg, 'adam_l2_eval_interval', 1000)), 1)
-    adam_tracker = getattr(training_manager_instance, 'adam_tracker', None)
-    if adam_tracker is not None and enable_adam_l2:
-        adam_tracker.points_per_domain = int(getattr(t_cfg, 'adam_l2_eval_points_per_domain', adam_tracker.points_per_domain))
-        adam_tracker.metric = str(getattr(t_cfg, 'adam_l2_metric', adam_tracker.metric)).lower()
-        adam_tracker.tolerance = float(getattr(t_cfg, 'adam_l2_tolerance', adam_tracker.tolerance))
-        adam_tracker.patience = max(int(getattr(t_cfg, 'adam_l2_patience', adam_tracker.patience)), 1)
-        adam_tracker.eval_initial_snapshot = bool(getattr(t_cfg, 'adam_l2_eval_initial_snapshot', adam_tracker.eval_initial_snapshot))
-        if not adam_tracker.eval_points:
-            adam_tracker.initialize()
-        adam_tracker.reset_anchors(record_initial=adam_tracker.eval_initial_snapshot)
 
     for param_group in training_manager_instance.optimizer_adam.param_groups:
         param_group['initial_lr'] = base_lr
@@ -77,23 +56,8 @@ def train_adam(
     for epoch in range(epochs):
         epoch_start_time = time.perf_counter()
         training_manager_instance.global_step += 1
-        current_global_ep = training_manager_instance.global_step - 1
 
-        if budget_mode:
-            if current_global_ep < inc_start_p:
-                if dynamic_resampling and current_global_ep > 0 and current_global_ep % resample_interval == 0:
-                    domains_data = sampler.refresh_base_points()
-            else:
-                if (current_global_ep - inc_start_p) % inc_interval_n == 0:
-                    active_before = sampler.get_active_total_points()
-                    if active_before < total_budget_q:
-                        domains_data = sampler.incremental_rad_step(step_points=inc_step_m)
-                        active_after = sampler.get_active_total_points()
-                        print(
-                            f"RAD budget step at epoch {current_global_ep}: "
-                            f"added {active_after - active_before} points (active: {active_after}/{total_budget_q})."
-                        )
-        elif dynamic_resampling and resample_fn and epoch > 0 and epoch % resample_interval == 0:
+        if dynamic_resampling and resample_fn and epoch > 0 and epoch % resample_interval == 0:
             domains_data = resample_fn()
 
         training_manager_instance.optimizer_adam.zero_grad(set_to_none=True)
@@ -109,7 +73,8 @@ def train_adam(
 
         loss.backward()
         if max_clip_norm > 0.0:
-            torch.nn.utils.clip_grad_norm_(model.networks.parameters(), max_norm=max_clip_norm)
+            for sub_net in model.networks.values():
+                torch.nn.utils.clip_grad_norm_(sub_net.parameters(), max_norm=max_clip_norm)
         training_manager_instance.optimizer_adam.step()
         scheduler_adam.step()
 
@@ -153,26 +118,19 @@ def train_adam(
                 current_loss_value = bd["total"]
             bc_val = bd.get('boundary_loss', 0.0)
             current_lr = training_manager_instance.optimizer_adam.param_groups[0]['lr']
+            az_dom_bd = training_manager_instance.get_domain_az_breakdown()
+            az_dom_str = ", ".join(f"{k}={v:.2e}" for k, v in az_dom_bd.items())
             print(
                 f"Adam epoch {epoch + 1:05d} | lr = {current_lr:.2e} | total = {current_loss_value:.4e} | "
                 f"pde = {bd.get('pde_loss', 0.0):.3e} | "
                 f"interface(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e} | "
-                f"boundary = {bc_val:.2e} | "
+                f"boundary = {bc_val:.2e} | Az_domains[{az_dom_str}] | "
                 f"time = {epoch_elapsed * 1000.0:.2f} ms"
-            )
-
-        l2_should_stop = False
-        l2_metric_val = None
-        if adam_tracker is not None and enable_adam_l2 and (epoch + 1) % adam_eval_interval == 0:
-            l2_should_stop, l2_metric_val, _ = adam_tracker.evaluate_step(
-                global_step=training_manager_instance.global_step,
-                stage_epoch=epoch + 1
             )
 
         if training_manager_instance.visualizer and (
             is_vis_frame_step
             or reached_target
-            or l2_should_stop
         ):
             if bd is None:
                 bd = training_manager_instance.get_loss_breakdown()
@@ -187,14 +145,6 @@ def train_adam(
 
         if reached_target:
             stop_reason = f"stopped early at epoch {epoch + 1}: total loss ({current_loss_value:.4e}) reached target threshold ({float(target_loss_threshold):.4e})"
-            break
-
-        if l2_should_stop:
-            stop_reason = (
-                f"stopped early at epoch {epoch + 1}: Adam relative L2({adam_tracker.metric}) = "
-                f"{l2_metric_val:.4e} < tolerance ({adam_tracker.tolerance:.4e}) "
-                f"for {adam_tracker.patience} evaluation(s)"
-            )
             break
 
     print(f"Adam optimization finished ({stop_reason}).")

@@ -30,6 +30,26 @@ def materialize_loss_breakdown(training_manager_instance):
     return breakdown
 
 
+def materialize_domain_az_breakdown(training_manager_instance):
+    az_tensors = getattr(training_manager_instance, 'last_domain_az_tensors', None)
+    if not az_tensors:
+        return getattr(training_manager_instance, 'last_domain_az_breakdown', {})
+
+    model = getattr(training_manager_instance, 'model', None)
+    domain_map = getattr(model, 'domain_map', {}) if model is not None else {}
+
+    keys = list(az_tensors.keys())
+    vals = torch.stack([az_tensors[k] for k in keys]).tolist()
+    breakdown = {}
+    for k, v in zip(keys, vals):
+        dom = domain_map.get(k)
+        label = getattr(dom, 'domain_name', k) if dom is not None else k
+        breakdown[label] = v
+
+    training_manager_instance.last_domain_az_breakdown = breakdown
+    return breakdown
+
+
 def compute_loss(training_manager_instance, domains_data):
     model = training_manager_instance.model
     device = next(model.parameters()).device
@@ -46,6 +66,8 @@ def compute_loss(training_manager_instance, domains_data):
     bn_if_sum = zero_tensor.detach()
     ht_if_sum = zero_tensor.detach()
     weighted_if_sum = zero_tensor.detach()
+
+    domain_az_raw_sums = {nk: zero_tensor.detach() for nk in model.networks.keys()}
 
     domains_dict = domains_data.get("domains", domains_data)
     shared_dict = domains_data.get("shared_interfaces", {})
@@ -126,10 +148,16 @@ def compute_loss(training_manager_instance, domains_data):
             total_bn_tensor = total_bn_tensor + (w_if * w_bn * bn_l)
             total_ht_tensor = total_ht_tensor + (w_if * w_ht * ht_l)
 
-            az_if_sum = az_if_sum + val_l.detach()
+            val_det = val_l.detach()
+            az_if_sum = az_if_sum + val_det
             bn_if_sum = bn_if_sum + bn_l.detach()
             ht_if_sum = ht_if_sum + ht_l.detach()
             weighted_if_sum = weighted_if_sum + (w_if * (w_az * val_l + w_bn * bn_l + w_ht * ht_l)).detach()
+
+            if net_key in domain_az_raw_sums:
+                domain_az_raw_sums[net_key] = domain_az_raw_sums[net_key] + 0.5 * val_det
+            if 'background' in domain_az_raw_sums:
+                domain_az_raw_sums['background'] = domain_az_raw_sums['background'] + 0.5 * val_det
 
     for pair_key, pair_data in shared_dict.items():
         pts = pair_data["interface_points"]
@@ -148,9 +176,11 @@ def compute_loss(training_manager_instance, domains_data):
                 )
                 pair_data["_cached_if_geom"] = precomputed_geom
 
+            key_a = pair_data["key_a"]
+            key_b = pair_data["key_b"]
             _, val_l, bn_l, ht_l = if_eval._compute_pair_components(
-                key_a=pair_data["key_a"], domain_a=pair_data["domain_a"],
-                key_b=pair_data["key_b"], domain_b=pair_data["domain_b"],
+                key_a=key_a, domain_a=pair_data["domain_a"],
+                key_b=key_b, domain_b=pair_data["domain_b"],
                 pts=pts, precomputed_geom=precomputed_geom
             )
             dom_a = pair_data["domain_a"]
@@ -163,10 +193,16 @@ def compute_loss(training_manager_instance, domains_data):
             total_bn_tensor = total_bn_tensor + (w_if * w_bn * bn_l)
             total_ht_tensor = total_ht_tensor + (w_if * w_ht * ht_l)
 
-            az_if_sum = az_if_sum + val_l.detach()
+            val_det = val_l.detach()
+            az_if_sum = az_if_sum + val_det
             bn_if_sum = bn_if_sum + bn_l.detach()
             ht_if_sum = ht_if_sum + ht_l.detach()
             weighted_if_sum = weighted_if_sum + (w_if * (w_az * val_l + w_bn * bn_l + w_ht * ht_l)).detach()
+
+            if key_a in domain_az_raw_sums:
+                domain_az_raw_sums[key_a] = domain_az_raw_sums[key_a] + 0.5 * val_det
+            if key_b in domain_az_raw_sums:
+                domain_az_raw_sums[key_b] = domain_az_raw_sums[key_b] + 0.5 * val_det
 
     boundary_obj = getattr(sim_domain, 'boundary', None)
     bc_pts = domains_data.get("boundary_points")
@@ -210,6 +246,7 @@ def compute_loss(training_manager_instance, domains_data):
         + total_bc_tensor
     )
 
+    training_manager_instance.last_domain_az_tensors = domain_az_raw_sums
     training_manager_instance.last_loss_tensors = {
         "pde_loss": total_pde_tensor.detach(),
         "interface_Az": az_if_sum,

@@ -1,14 +1,14 @@
-import time
-import torch
 import torch.optim as optim
 
-from training_engine.resolve_domain_net_key import resolve_domain_net_key
 from training_engine.pretrain_nu_networks import pretrain_nu_networks
 from training_engine.fit_nu_network_step import fit_nu_network_step
-from training_engine.compute_loss import compute_loss, materialize_loss_breakdown
+from training_engine.compute_loss import (
+    compute_loss,
+    materialize_loss_breakdown,
+    materialize_domain_az_breakdown
+)
 from training_engine.train_adam import train_adam
 from training_engine.fpi_convergence_tracker import FPIConvergenceTracker
-from training_engine.adam_convergence_tracker import AdamConvergenceTracker
 
 
 class TrainingManager:
@@ -36,22 +36,12 @@ class TrainingManager:
 
         self.last_loss_breakdown = {}
         self.last_loss_tensors = {}
+        self.last_domain_az_tensors = {}
+        self.last_domain_az_breakdown = {}
         self.last_nu_fit_metrics = {}
         self.completed_adam_epochs = 0
         self.global_step = 0
         self.current_fpi_step = 0
-
-        self.enable_adam_l2_evaluation = bool(getattr(t_cfg, 'enable_adam_l2_evaluation', True))
-        self.adam_tracker = None
-        if self.enable_adam_l2_evaluation:
-            self.adam_tracker = AdamConvergenceTracker(
-                electro_magnetic_pinn=self.electro_magnetic_pinn,
-                points_per_domain=int(getattr(t_cfg, 'adam_l2_eval_points_per_domain', 2000)),
-                metric=str(getattr(t_cfg, 'adam_l2_metric', 'B')),
-                tolerance=float(getattr(t_cfg, 'adam_l2_tolerance', 1e-3)),
-                patience=int(getattr(t_cfg, 'adam_l2_patience', 1)),
-                eval_initial_snapshot=bool(getattr(t_cfg, 'adam_l2_eval_initial_snapshot', False))
-            )
 
     @property
     def model(self):
@@ -75,6 +65,9 @@ class TrainingManager:
 
     def get_loss_breakdown(self):
         return materialize_loss_breakdown(self)
+
+    def get_domain_az_breakdown(self):
+        return materialize_domain_az_breakdown(self)
 
     def pretrain_nu_networks(self, domains_data, epochs=None, lr=None):
         return pretrain_nu_networks(self, domains_data, epochs=epochs, lr=lr)

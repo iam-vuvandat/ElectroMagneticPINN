@@ -60,11 +60,11 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
             Bx_sub_phys = grad_sub_star[:, 1:2] * sim_domain.A0
             By_sub_phys = -grad_sub_star[:, 0:1] * sim_domain.A0
 
+            nu_star_net = None
             if getattr(domain.physics_config, 'is_nonlinear', False):
                 if hasattr(model, 'nu_networks') and net_key in model.nu_networks:
-                    with torch.no_grad():
-                        nu_star_pred = model.forward_nu_network(net_key, eval_points)
-                        nu_dom = nu_star_pred * sim_domain.nu0
+                    nu_star_net = model.forward_nu_network(net_key, eval_points)
+                    nu_dom = (nu_star_net * sim_domain.nu0).detach()
                 else:
                     B_mag_sub = torch.sqrt(Bx_sub_phys**2 + By_sub_phys**2 + 1e-12)
                     nu_dom = domain.evaluate_reluctivity(eval_points, B_magnitude_tensor=B_mag_sub, is_nonlinear=True).to(computation_device)
@@ -76,7 +76,7 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
             jz_dom = domain.evaluate_current_density(eval_points).to(computation_device)
 
             res_pde = pde_evaluator.compute_linear_pde_residual(
-                eval_points, Az_sub_star, nu_dom, jz_dom, hx_dom, hy_dom
+                eval_points, Az_sub_star, nu_dom, jz_dom, hx_dom, hy_dom, nu_star_net=nu_star_net
             )
 
             A_z_phys = torch.where(mask_bool, Az_sub_phys.detach(), A_z_phys)
@@ -190,44 +190,27 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
                             )
 
     ax_pts = axs[0, 0]
-    ax_pts.set_title("Collocation point", fontsize=11, fontweight='bold')
-    initial_color = '#000000'
-    added_color = '#FF0000'
+    ax_pts.set_title("Collocation points", fontsize=11, fontweight='bold')
+    point_color = '#000000'
 
-    for idx, (key, d) in enumerate(domains_dict.items()):
+    for key, d in domains_dict.items():
         int_pts = d.get("interior_points")
         if int_pts is not None and int_pts.shape[0] > 0:
             pts_np = int_pts.detach().cpu().numpy()
-            init_int = int(d.get("initial_interior_count", pts_np.shape[0]))
-            if init_int > 0:
-                ax_pts.scatter(pts_np[:init_int, 0], pts_np[:init_int, 1], s=0.6, color=initial_color, marker='o', linewidths=0, alpha=0.55)
-            if pts_np.shape[0] > init_int:
-                ax_pts.scatter(pts_np[init_int:, 0], pts_np[init_int:, 1], s=0.9, color=added_color, marker='o', linewidths=0, alpha=0.85, zorder=4)
+            ax_pts.scatter(pts_np[:, 0], pts_np[:, 1], s=0.6, color=point_color, marker='o', linewidths=0, alpha=0.55)
         surf_pts = d.get("outer_surface_points", d.get("surface_points"))
         if surf_pts is not None and surf_pts.shape[0] > 0:
             pts_np = surf_pts.detach().cpu().numpy()
-            init_surf = int(d.get("initial_surface_count", pts_np.shape[0]))
-            if init_surf > 0:
-                ax_pts.scatter(pts_np[:init_surf, 0], pts_np[:init_surf, 1], s=1.2, color=initial_color, marker='o', linewidths=0, alpha=0.85)
-            if pts_np.shape[0] > init_surf:
-                ax_pts.scatter(pts_np[init_surf:, 0], pts_np[init_surf:, 1], s=1.6, color=added_color, marker='o', linewidths=0, alpha=0.95, zorder=4)
+            ax_pts.scatter(pts_np[:, 0], pts_np[:, 1], s=1.2, color=point_color, marker='o', linewidths=0, alpha=0.85)
 
-    for p_idx, (pair_key, pair_data) in enumerate(shared_dict.items()):
+    for pair_key, pair_data in shared_dict.items():
         if_pts = pair_data.get("interface_points")
         if if_pts is not None and if_pts.shape[0] > 0:
             pts_np = if_pts.detach().cpu().numpy()
-            init_if = int(pair_data.get("initial_interface_count", pts_np.shape[0]))
-            if init_if > 0:
-                ax_pts.scatter(pts_np[:init_if, 0], pts_np[:init_if, 1], s=1.2, color=initial_color, marker='o', linewidths=0, alpha=0.95)
-            if pts_np.shape[0] > init_if:
-                ax_pts.scatter(pts_np[init_if:, 0], pts_np[init_if:, 1], s=1.6, color=added_color, marker='o', linewidths=0, alpha=0.95, zorder=4)
+            ax_pts.scatter(pts_np[:, 0], pts_np[:, 1], s=1.2, color=point_color, marker='o', linewidths=0, alpha=0.95)
 
     if bc_pts is not None and bc_pts.shape[0] > 0:
-        init_bc = int(domains_data.get("initial_boundary_count", bc_coords_np.shape[0]))
-        if init_bc > 0:
-            ax_pts.scatter(bc_coords_np[:init_bc, 0], bc_coords_np[:init_bc, 1], s=1.5, color=initial_color, marker='o', linewidths=0, alpha=0.9)
-        if bc_coords_np.shape[0] > init_bc:
-            ax_pts.scatter(bc_coords_np[init_bc:, 0], bc_coords_np[init_bc:, 1], s=1.8, color=added_color, marker='o', linewidths=0, alpha=0.95, zorder=4)
+        ax_pts.scatter(bc_coords_np[:, 0], bc_coords_np[:, 1], s=1.5, color=point_color, marker='o', linewidths=0, alpha=0.9)
 
     draw_domain_outlines(ax_pts, color='#555555', linestyle='--', linewidth=0.8, alpha=0.6)
     ax_pts.set_xlim(visualizer_instance.x_bounds)
@@ -277,24 +260,20 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     ax_loss.plot(steps, visualizer_instance.ht_loss_history, label=r"$H_t$ loss", linewidth=1.2)
     ax_loss.plot(steps, visualizer_instance.bc_loss_history, label="BC loss", linewidth=1.2)
     ax_loss.set_yscale('log')
-    ax_loss.set_title("Loss optimization", fontsize=11, fontweight='bold')
+    ax_loss.set_title("Component loss history", fontsize=11, fontweight='bold')
     ax_loss.set_xlabel("Step")
     ax_loss.set_ylabel("Loss")
     ax_loss.grid(True, which="both", ls="--", alpha=0.25)
     ax_loss.legend(loc="upper right", fontsize=8.5)
 
-    ax_w = axs[0, 3]
-    if len(getattr(visualizer_instance, 'w_pde_history', [])) == len(steps):
-        ax_w.plot(steps, visualizer_instance.w_pde_history, label="PDE", linewidth=1.2)
-    ax_w.plot(steps, visualizer_instance.w_az_history, label=r"$A_z$", linewidth=1.2)
-    ax_w.plot(steps, visualizer_instance.w_bn_history, label=r"$B_n$", linewidth=1.2)
-    ax_w.plot(steps, visualizer_instance.w_ht_history, label=r"$H_t$", linewidth=1.2)
-    ax_w.plot(steps, visualizer_instance.w_bc_history, label="BC", linewidth=1.2)
-    ax_w.set_title("Loss weight", fontsize=11, fontweight='bold')
-    ax_w.set_xlabel("Step")
-    ax_w.set_ylabel("Weight")
-    ax_w.grid(True, which="both", ls="--", alpha=0.25)
-    ax_w.legend(loc="upper right", fontsize=8.5)
+    ax_tot = axs[0, 3]
+    ax_tot.plot(steps, visualizer_instance.loss_history, label="Total loss", color="#111111", linewidth=1.4)
+    ax_tot.set_yscale('log')
+    ax_tot.set_title("Total loss history", fontsize=11, fontweight='bold')
+    ax_tot.set_xlabel("Step")
+    ax_tot.set_ylabel("Total Loss")
+    ax_tot.grid(True, which="both", ls="--", alpha=0.25)
+    ax_tot.legend(loc="upper right", fontsize=8.5)
 
     if_levels = getattr(vis_cfg, 'if_discrete_levels', [1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2])
     if_min = getattr(vis_cfg, 'if_vmin', None)
@@ -337,7 +316,7 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     plot_scatter_loss_map(axs[1, 0], bc_coords_np, err_bc_all, r"Boundary loss map", r"$(A_{z}^* - A_{z,\mathrm{bc}}^*)^2$")
     plot_scatter_loss_map(axs[1, 1], if_coords_all, err_az_all, r"$A_z$ interface loss map", r"$(A_{z,a}^* - A_{z,b}^*)^2$")
     plot_scatter_loss_map(axs[1, 2], if_coords_all, err_bn_all, r"$B_n$ interface loss map", r"$w_c (B_{n,a}^* - B_{n,b}^*)^2$")
-    plot_scatter_loss_map(axs[1, 3], if_coords_all, err_ht_all, r"$H_t$ interface loss map", r"$w_c (\Delta H_t^* / \nu)^2$")
+    plot_scatter_loss_map(axs[1, 3], if_coords_all, err_ht_all, r"$H_t$ interface loss map", r"$w_c (\Delta H_t^*)^2$")
 
     mur_min = vis_cfg.mur_vmin if vis_cfg.mur_vmin is not None else 0.0
     mur_max = vis_cfg.mur_vmax if vis_cfg.mur_vmax is not None else 3000.0
