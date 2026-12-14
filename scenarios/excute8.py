@@ -58,10 +58,10 @@ r_coil_inner = r_inner - air_clearance - wire_radius
 r_coil_outer = r_outer + air_clearance + wire_radius
 
 angle_turn_1_rad = np.deg2rad(150.0)
-angle_turn_2_rad = np.deg2rad(-40.0)
+angle_turn_2_rad = np.deg2rad(210.0)
 
 current_turn_1 = 80.0
-current_turn_2 = -35.0
+current_turn_2 = 35.0
 
 iron_core_outer_outline = create_circle_polygon(0.0, 0.0, r_outer, 96)
 iron_core_hole_outline = create_circle_polygon(0.0, 0.0, r_inner, 96)
