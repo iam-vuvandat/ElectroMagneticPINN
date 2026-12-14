@@ -273,8 +273,7 @@ pinn_model.visualize_collocation_sampling(
     show=True
 )
 
-print("
-Step 3 of 4: Executing PINN training or loading checkpoint.")
+print("Step 3 of 4: Executing PINN training or loading checkpoint.")
 if re_train_pinn:
     print("Training PINN model on toroidal core with left-side single-turn winding...")
     pinn_model.execute_training_process()
