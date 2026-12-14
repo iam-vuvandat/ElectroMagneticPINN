@@ -24,6 +24,13 @@ def build_domain(self):
 
         self.outline_tensor = torch.tensor(self.geometry_config.outline, dtype=torch.float32)
 
+        min_xy = torch.min(self.outline_tensor, dim=0).values
+        max_xy = torch.max(self.outline_tensor, dim=0).values
+        self.local_center_tensor = 0.5 * (min_xy + max_xy)
+        span_xy = max_xy - min_xy
+        half_span = 0.5 * float(torch.max(span_xy).item())
+        self.local_scale = half_span if half_span > 1e-12 else 1.0
+
         self.hole_tensors = []
         holes_cfg = getattr(self.geometry_config, 'holes', None)
         if holes_cfg:

@@ -3,7 +3,10 @@ from types import SimpleNamespace
 import torch
 import torch.nn as nn
 
-from simulation_domain_engine.material_domain.polygon_signed_distance_field import compute_polygon_signed_distance_field
+from simulation_domain_engine.material_domain.polygon_signed_distance_field import (
+    compute_polygon_signed_distance_field,
+    compute_smooth_polygon_unsigned_distance,
+)
 from simulation_domain_engine.material_domain import assign_material as _assign_material_module
 from simulation_domain_engine.material_domain import assign_coercive_direction as _assign_coercive_direction_module
 from simulation_domain_engine.material_domain import build_domain as _build_domain_module
@@ -124,6 +127,26 @@ class MaterialDomain:
         ]
         min_hole_sdf = torch.stack(hole_sdfs, dim=0).min(dim=0).values
         return torch.maximum(sdf_outer, -min_hole_sdf)
+
+    def compute_smooth_interface_envelope(self, points_tensor: torch.Tensor, scale_length: float) -> torch.Tensor:
+        if self.outline_tensor is None:
+            raise RuntimeError(f"Domain '{self.domain_name}' must be built with build_domain() before evaluating envelope.")
+
+        safe_scale = max(float(scale_length), 1e-12)
+        eps_phys = 1e-6 * safe_scale
+        d_outer = compute_smooth_polygon_unsigned_distance(self.outline_tensor, points_tensor, eps_scale=eps_phys)
+        if not self.hole_tensors:
+            return d_outer / safe_scale
+
+        dist_list = [d_outer] + [
+            compute_smooth_polygon_unsigned_distance(hole_tensor, points_tensor, eps_scale=eps_phys)
+            for hole_tensor in self.hole_tensors
+        ]
+        d_stack = torch.cat(dist_list, dim=1)
+        d_loops = torch.sqrt(d_stack * d_stack + eps_phys * eps_phys)
+        inv_sum = torch.sum(1.0 / d_loops, dim=1, keepdim=True)
+        smooth_d = (1.0 / inv_sum) - eps_phys
+        return smooth_d / safe_scale
 
     def evaluate_reluctivity(
         self,

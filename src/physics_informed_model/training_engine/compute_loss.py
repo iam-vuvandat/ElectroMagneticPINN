@@ -14,7 +14,12 @@ def materialize_loss_breakdown(training_manager_instance):
         tensors["interface_Ht"],
         tensors["boundary_loss"],
         tensors["weighted_interface"],
-        tensors["total"]
+        tensors["total"],
+        tensors["w_pde"],
+        tensors["w_az"],
+        tensors["w_bn"],
+        tensors["w_ht"],
+        tensors["w_bc"],
     ]).tolist()
 
     breakdown = {
@@ -24,13 +29,83 @@ def materialize_loss_breakdown(training_manager_instance):
         "interface_Ht": vals[3],
         "boundary_loss": vals[4],
         "weighted_interface": vals[5],
-        "total": vals[6]
+        "total": vals[6],
+        "w_pde": vals[7],
+        "w_az": vals[8],
+        "w_bn": vals[9],
+        "w_ht": vals[10],
+        "w_bc": vals[11],
     }
     training_manager_instance.last_loss_breakdown = breakdown
     return breakdown
 
 
-def compute_loss(training_manager_instance, domains_data):
+def _compute_loss_grad_norm(loss_tensor, params_list):
+    if not loss_tensor.requires_grad:
+        return 0.0
+    grads = torch.autograd.grad(
+        outputs=loss_tensor,
+        inputs=params_list,
+        retain_graph=True,
+        allow_unused=True
+    )
+    sq_sum = None
+    for g in grads:
+        if g is not None:
+            term = torch.sum(g.detach() * g.detach())
+            sq_sum = term if sq_sum is None else (sq_sum + term)
+    if sq_sum is None:
+        return 0.0
+    return float(torch.sqrt(sq_sum).item())
+
+
+def _update_adaptive_loss_weights(training_manager_instance, model, loss_dict, step=None):
+    pinn = training_manager_instance.electro_magnetic_pinn
+    t_cfg = getattr(pinn, 'training_config', None)
+    if not bool(getattr(t_cfg, 'enable_adaptive_loss_balancing', True)):
+        return {"pde": 1.0, "az": 1.0, "bn": 1.0, "ht": 1.0, "bc": 1.0}
+
+    weights = getattr(training_manager_instance, 'adaptive_loss_weights', None)
+    if weights is None:
+        weights = {"pde": 1.0, "az": 1.0, "bn": 1.0, "ht": 1.0, "bc": 1.0}
+        training_manager_instance.adaptive_loss_weights = weights
+
+    interval = max(int(getattr(t_cfg, 'adaptive_loss_balance_interval', 25)), 1)
+    if step is None or (step != 0 and (step % interval) != 0):
+        return weights
+
+    params_list = [p for p in model.networks.parameters() if p.requires_grad]
+    if not params_list:
+        return weights
+
+    grad_norms = {}
+    for k, l_tensor in loss_dict.items():
+        grad_norms[k] = _compute_loss_grad_norm(l_tensor, params_list)
+
+    active_keys = [k for k, v in grad_norms.items() if v > 1e-12]
+    if len(active_keys) <= 1:
+        return weights
+
+    mean_norm = sum(grad_norms[k] for k in active_keys) / float(len(active_keys))
+    ema_beta = 1.0 if step == 0 else 0.25
+
+    raw_targets = {}
+    for k in active_keys:
+        raw_targets[k] = max(0.05, min(200.0, mean_norm / grad_norms[k]))
+
+    mean_w = sum(raw_targets.values()) / float(len(raw_targets))
+    for k in weights.keys():
+        if k in raw_targets:
+            norm_target = max(0.05, min(200.0, raw_targets[k] / max(mean_w, 1e-8)))
+            weights[k] = (1.0 - ema_beta) * weights[k] + ema_beta * norm_target
+        else:
+            weights[k] = 1.0
+
+    training_manager_instance.adaptive_loss_weights = weights
+    return weights
+
+
+def compute_loss(training_manager_instance, domains_data, step=None, update_relobralo=False, is_resampling_step=False):
     model = training_manager_instance.model
     device = next(model.parameters()).device
     dummy_param = next(model.parameters())
@@ -45,7 +120,9 @@ def compute_loss(training_manager_instance, domains_data):
     az_if_sum = zero_tensor.detach()
     bn_if_sum = zero_tensor.detach()
     ht_if_sum = zero_tensor.detach()
-    weighted_if_sum = zero_tensor.detach()
+
+    pde_domain_count = 0
+    interface_entity_count = 0
 
     domains_dict = domains_data.get("domains", domains_data)
     shared_dict = domains_data.get("shared_interfaces", {})
@@ -96,8 +173,9 @@ def compute_loss(training_manager_instance, domains_data):
             )
 
             loss_pde_domain = torch.mean(res_pde ** 2)
-            w_pde = float(getattr(domain.training_config, 'pde_weight', 1.0))
-            total_pde_tensor = total_pde_tensor + (w_pde * loss_pde_domain)
+            w_pde_dom = float(getattr(domain.training_config, 'pde_weight', 1.0))
+            total_pde_tensor = total_pde_tensor + (w_pde_dom * loss_pde_domain)
+            pde_domain_count += 1
 
         outer_pts = data.get("outer_surface_points", data.get("surface_points"))
         if outer_pts is not None and outer_pts.shape[0] > 0 and net_key != 'background':
@@ -129,7 +207,7 @@ def compute_loss(training_manager_instance, domains_data):
             az_if_sum = az_if_sum + val_l.detach()
             bn_if_sum = bn_if_sum + bn_l.detach()
             ht_if_sum = ht_if_sum + ht_l.detach()
-            weighted_if_sum = weighted_if_sum + (w_if * (w_az * val_l + w_bn * bn_l + w_ht * ht_l)).detach()
+            interface_entity_count += 1
 
     for pair_key, pair_data in shared_dict.items():
         pts = pair_data["interface_points"]
@@ -166,7 +244,18 @@ def compute_loss(training_manager_instance, domains_data):
             az_if_sum = az_if_sum + val_l.detach()
             bn_if_sum = bn_if_sum + bn_l.detach()
             ht_if_sum = ht_if_sum + ht_l.detach()
-            weighted_if_sum = weighted_if_sum + (w_if * (w_az * val_l + w_bn * bn_l + w_ht * ht_l)).detach()
+            interface_entity_count += 1
+
+    if pde_domain_count > 0:
+        total_pde_tensor = total_pde_tensor / float(pde_domain_count)
+    if interface_entity_count > 0:
+        inv_if_cnt = 1.0 / float(interface_entity_count)
+        total_az_tensor = total_az_tensor * inv_if_cnt
+        total_bn_tensor = total_bn_tensor * inv_if_cnt
+        total_ht_tensor = total_ht_tensor * inv_if_cnt
+        az_if_sum = az_if_sum * inv_if_cnt
+        bn_if_sum = bn_if_sum * inv_if_cnt
+        ht_if_sum = ht_if_sum * inv_if_cnt
 
     boundary_obj = getattr(sim_domain, 'boundary', None)
     bc_pts = domains_data.get("boundary_points")
@@ -199,20 +288,39 @@ def compute_loss(training_manager_instance, domains_data):
                 Az_bc_pred = model.forward_network(net_key, sub_pts)
                 sq_err_sum = sq_err_sum + torch.sum((Az_bc_pred - pot_val_star) ** 2)
             raw_bc_loss = sq_err_sum / float(total_bc_count)
-            w_bc = float(getattr(boundary_obj.training_config, 'boundary_loss_weight', 1.0))
-            total_bc_tensor = w_bc * raw_bc_loss
+            w_bc_cfg = float(getattr(boundary_obj.training_config, 'boundary_loss_weight', 1.0))
+            total_bc_tensor = w_bc_cfg * raw_bc_loss
 
-    interface_bc_tensor = (
-        total_az_tensor
-        + total_bn_tensor
-        + total_ht_tensor
-        + total_bc_tensor
+    adaptive_w = _update_adaptive_loss_weights(
+        training_manager_instance,
+        model,
+        {
+            "pde": total_pde_tensor,
+            "az": total_az_tensor,
+            "bn": total_bn_tensor,
+            "ht": total_ht_tensor,
+            "bc": total_bc_tensor
+        },
+        step=step
     )
 
-    total_loss = total_pde_tensor + interface_bc_tensor
+    weighted_pde_tensor = adaptive_w["pde"] * total_pde_tensor
+    interface_bc_tensor = (
+        adaptive_w["az"] * total_az_tensor
+        + adaptive_w["bn"] * total_bn_tensor
+        + adaptive_w["ht"] * total_ht_tensor
+        + adaptive_w["bc"] * total_bc_tensor
+    )
+
+    total_loss = weighted_pde_tensor + interface_bc_tensor
+    weighted_if_det = (
+        adaptive_w["az"] * az_if_sum
+        + adaptive_w["bn"] * bn_if_sum
+        + adaptive_w["ht"] * ht_if_sum
+    )
 
     training_manager_instance.last_loss_components = {
-        "pde": total_pde_tensor,
+        "pde": weighted_pde_tensor,
         "interface_bc": interface_bc_tensor
     }
 
@@ -222,8 +330,13 @@ def compute_loss(training_manager_instance, domains_data):
         "interface_Bn": bn_if_sum,
         "interface_Ht": ht_if_sum,
         "boundary_loss": total_bc_tensor.detach(),
-        "weighted_interface": weighted_if_sum,
-        "total": total_loss.detach()
+        "weighted_interface": weighted_if_det,
+        "total": total_loss.detach(),
+        "w_pde": torch.tensor(adaptive_w["pde"], device=device),
+        "w_az": torch.tensor(adaptive_w["az"], device=device),
+        "w_bn": torch.tensor(adaptive_w["bn"], device=device),
+        "w_ht": torch.tensor(adaptive_w["ht"], device=device),
+        "w_bc": torch.tensor(adaptive_w["bc"], device=device),
     }
 
     return total_loss

@@ -69,11 +69,11 @@ class TrainingVisualizer:
         self.ht_loss_history.append(ht_val)
         self.bc_loss_history.append(bc_val)
 
-        self.w_pde_history.append(1.0)
-        self.w_az_history.append(1.0)
-        self.w_bn_history.append(1.0)
-        self.w_ht_history.append(1.0)
-        self.w_bc_history.append(1.0)
+        self.w_pde_history.append(float(loss_breakdown.get('w_pde', 1.0)))
+        self.w_az_history.append(float(loss_breakdown.get('w_az', 1.0)))
+        self.w_bn_history.append(float(loss_breakdown.get('w_bn', 1.0)))
+        self.w_ht_history.append(float(loss_breakdown.get('w_ht', 1.0)))
+        self.w_bc_history.append(float(loss_breakdown.get('w_bc', 1.0)))
 
     def save_frame(self, epoch, loss_value, domains_data, loss_breakdown=None, fpi_step=None):
         return save_frame(

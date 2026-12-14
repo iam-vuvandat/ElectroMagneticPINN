@@ -26,7 +26,7 @@ class MaxwellPDELoss:
             return self.electro_magnetic_pinn.simulation_domain_engine_instance.nu0
         return self._nu0
 
-    def compute_linear_pde_residual(self, xy, A_z_star, nu_phys, J_z, H_cx, H_cy, nu_star_net=None):
+    def compute_linear_pde_residual(self, xy, A_z_star, nu_phys, J_z, H_cx, H_cy, nu_star_net=None, normalize_by_material=True):
         grad_Az = torch.autograd.grad(
             outputs=A_z_star,
             inputs=xy,
@@ -67,4 +67,11 @@ class MaxwellPDELoss:
 
         J_z_star = (J_z * self.L0) / self.H0
         residual = (dHy_dx_star - dHx_dy_star) - J_z_star
+
+        if normalize_by_material:
+            hc_mag_star = torch.sqrt(H_cx_star ** 2 + H_cy_star ** 2 + 1e-16)
+            phys_scale = torch.maximum(nu_star, torch.maximum(torch.abs(J_z_star), hc_mag_star))
+            phys_scale = torch.clamp(phys_scale, min=1e-8).detach()
+            residual = residual / phys_scale
+
         return residual

@@ -36,9 +36,9 @@ plt.rcParams.update({
     "ytick.labelsize": 9.5
 })
 
-output_dir = Path(parent_directory) / "figure_toroidal_core_single_side_winding_test"
+output_dir = Path(parent_directory) / "figure_toroidal_core_asymmetric_two_turn_test"
 output_dir.mkdir(parents=True, exist_ok=True)
-checkpoint_name = "toroidal_core_single_side_winding_model"
+checkpoint_name = "toroidal_core_asymmetric_two_turn_model"
 
 
 def create_circle_polygon(center_x, center_y, radius, num_points):
@@ -53,33 +53,52 @@ r_inner = 0.007
 r_outer = 0.010
 wire_radius = 0.0006
 air_clearance = 0.001
+
 r_coil_inner = r_inner - air_clearance - wire_radius
 r_coil_outer = r_outer + air_clearance + wire_radius
-left_angle_rad = np.pi
+
+angle_turn_1_rad = np.deg2rad(150.0)
+angle_turn_2_rad = np.deg2rad(210.0)
+
+current_turn_1 = 80.0
+current_turn_2 = 35.0
 
 iron_core_outer_outline = create_circle_polygon(0.0, 0.0, r_outer, 96)
 iron_core_hole_outline = create_circle_polygon(0.0, 0.0, r_inner, 96)
 
-coil_turn_current = 1200.0
+x_in_1 = r_coil_inner * np.cos(angle_turn_1_rad)
+y_in_1 = r_coil_inner * np.sin(angle_turn_1_rad)
+inner_coil_1_outline = create_circle_polygon(x_in_1, y_in_1, wire_radius, 32)
 
-x_in = r_coil_inner * np.cos(left_angle_rad)
-y_in = r_coil_inner * np.sin(left_angle_rad)
-inner_coil_outline = create_circle_polygon(x_in, y_in, wire_radius, 32)
+x_out_1 = r_coil_outer * np.cos(angle_turn_1_rad)
+y_out_1 = r_coil_outer * np.sin(angle_turn_1_rad)
+outer_coil_1_outline = create_circle_polygon(x_out_1, y_out_1, wire_radius, 32)
 
-x_out = r_coil_outer * np.cos(left_angle_rad)
-y_out = r_coil_outer * np.sin(left_angle_rad)
-outer_coil_outline = create_circle_polygon(x_out, y_out, wire_radius, 32)
+x_in_2 = r_coil_inner * np.cos(angle_turn_2_rad)
+y_in_2 = r_coil_inner * np.sin(angle_turn_2_rad)
+inner_coil_2_outline = create_circle_polygon(x_in_2, y_in_2, wire_radius, 32)
+
+x_out_2 = r_coil_outer * np.cos(angle_turn_2_rad)
+y_out_2 = r_coil_outer * np.sin(angle_turn_2_rad)
+outer_coil_2_outline = create_circle_polygon(x_out_2, y_out_2, wire_radius, 32)
+
+inner_coil_outlines = [
+    inner_coil_1_outline,
+    inner_coil_2_outline,
+]
 
 coil_specs = [
-    ("coil_inner_left", inner_coil_outline, coil_turn_current),
-    ("coil_outer_left", outer_coil_outline, -coil_turn_current),
+    ("coil_inner_1", inner_coil_1_outline, current_turn_1),
+    ("coil_outer_1", outer_coil_1_outline, -current_turn_1),
+    ("coil_inner_2", inner_coil_2_outline, current_turn_2),
+    ("coil_outer_2", outer_coil_2_outline, -current_turn_2),
 ]
 
 core_material_name = "steel_1008"
 coil_material_name = "copper"
 inner_air_material_name = "air"
 
-print("Step 1 of 4: Setting up PINN model and toroidal core with left-side single-turn winding.")
+print("Step 1 of 4: Setting up PINN model and toroidal core with asymmetric two-turn winding.")
 pinn_model = ElectroMagneticPINN()
 sim_domain = pinn_model.simulation_domain_engine_instance
 
@@ -87,6 +106,7 @@ sim_domain.physics_config.auto_scale = True
 sim_domain.physics_config.auto_scale_box_factor = 1.5
 sim_domain.physics_config.auto_scale_field_factor = 1.5
 sim_domain.physics_config.allow_overlapping_domains = False
+sim_domain.physics_config.enable_local_coordinate_normalization = True
 
 sim_domain.boundary.physics_config.potential_value = 0.0
 sim_domain.boundary.training_config.number_of_boundary_points = 2000
@@ -95,7 +115,7 @@ sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 pinn_model.sampler_config.dynamic_resampling = True
 pinn_model.sampler_config.resample_interval = 2500
 pinn_model.sampler_config.enable_budget_incremental_sampling = False
-pinn_model.sampler_config.total_point_budget = 60000
+pinn_model.sampler_config.total_point_budget = 80000
 pinn_model.sampler_config.initial_budget_ratio = 0.4
 pinn_model.sampler_config.incremental_start_epoch = 2000
 pinn_model.sampler_config.incremental_interval = 200
@@ -177,6 +197,7 @@ iron_core.network_config.hidden_layers = 4
 iron_core.network_config.hidden_neurons = 96
 iron_core.network_config.activation_function = nn.Tanh()
 iron_core.network_config.fourier_features = False
+iron_core.network_config.enable_local_coordinate_normalization = None
 
 iron_core.nu_network_config.hidden_layers = 4
 iron_core.nu_network_config.hidden_neurons = 64
@@ -190,7 +211,8 @@ inner_air_hole = sim_domain.create_material_domain(
     material_name=inner_air_material_name,
     outline=iron_core_hole_outline
 )
-inner_air_hole.add_hole(inner_coil_outline)
+for hole_outline in inner_coil_outlines:
+    inner_air_hole.add_hole(hole_outline)
 
 inner_air_hole.physics_config.coercive = [0.0, 0.0]
 inner_air_hole.physics_config.current = 0.0
@@ -202,13 +224,14 @@ inner_air_hole.training_config.interface_potential_weight = 1.0
 inner_air_hole.training_config.interface_bn_weight = 1.0
 inner_air_hole.training_config.interface_ht_weight = 1.0
 inner_air_hole.training_config.sampling_density_multiplier = 1.0
-inner_air_hole.training_config.number_of_interior_points = 2000
-inner_air_hole.training_config.number_of_surface_points = 4000
+inner_air_hole.training_config.number_of_interior_points = 2500
+inner_air_hole.training_config.number_of_surface_points = 5000
 
 inner_air_hole.network_config.hidden_layers = 4
 inner_air_hole.network_config.hidden_neurons = 96
 inner_air_hole.network_config.activation_function = nn.Tanh()
 inner_air_hole.network_config.fourier_features = False
+inner_air_hole.network_config.enable_local_coordinate_normalization = None
 inner_air_hole.build_domain()
 print(f"Domain 'inner_air_hole' section area: {inner_air_hole.section_area:.6e} m^2.")
 
@@ -235,6 +258,7 @@ for c_name, c_outline, c_current in coil_specs:
     coil_dom.network_config.hidden_neurons = 64
     coil_dom.network_config.activation_function = nn.Tanh()
     coil_dom.network_config.fourier_features = False
+    coil_dom.network_config.enable_local_coordinate_normalization = None
     coil_dom.build_domain()
     print(f"Domain '{c_name}' section area: {coil_dom.section_area:.6e} m^2, current density Jz: {coil_dom.current_density:.6e} A/m^2.")
 
@@ -252,7 +276,8 @@ bg_network_cfg = SimpleNamespace(
     hidden_layers=5,
     hidden_neurons=128,
     activation_function=nn.Tanh(),
-    fourier_features=False
+    fourier_features=False,
+    enable_local_coordinate_normalization=None
 )
 sim_domain.build_background_domain(
     domain_name="background",
@@ -262,17 +287,17 @@ sim_domain.build_background_domain(
 
 pinn_model.update_electromagnetic_pinn()
 
-print("\nStep 2 of 4: Verifying geometry and collocation sampling.")
+print("Step 2 of 4: Verifying geometry and collocation sampling.")
 sim_domain.display(resolution=200)
 pinn_model.display_training_points_count()
 pinn_model.visualize_collocation_sampling(
-    save_path=str(output_dir / "collocation_points_toroidal_core_single_side_winding.png"),
+    save_path=str(output_dir / "collocation_points_toroidal_core_asymmetric_two_turn.png"),
     show=True
 )
 
-print("\nStep 3 of 4: Executing PINN training or loading checkpoint.")
+print("Step 3 of 4: Executing PINN training or loading checkpoint.")
 if re_train_pinn:
-    print("Training PINN model on toroidal core with left-side single-turn winding...")
+    print("Training PINN model on toroidal core with asymmetric two-turn winding...")
     pinn_model.execute_training_process()
     print(f"Saving PINN checkpoint '{checkpoint_name}'...")
     pinn_model.save_checkpoint(checkpoint_name)
@@ -280,9 +305,9 @@ else:
     print(f"Loading existing PINN checkpoint '{checkpoint_name}'...")
     pinn_model.load_checkpoint(checkpoint_name)
 
-print("\nStep 4 of 4: Evaluating permeability L2 error and plotting fields.")
+print("Step 4 of 4: Evaluating permeability L2 error and plotting fields.")
 pinn_model.evaluate_permeability_l2_error()
-save_fig_path = output_dir / "pinn_fields_toroidal_core_single_side_winding.png"
+save_fig_path = output_dir / "pinn_fields_toroidal_core_asymmetric_two_turn.png"
 pinn_model.plot_fields(resolution=240, save_path=str(save_fig_path), show=True)
 print(f"Saved field solution plot to: {save_fig_path}")
 

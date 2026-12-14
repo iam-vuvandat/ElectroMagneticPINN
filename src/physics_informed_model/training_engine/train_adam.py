@@ -102,7 +102,7 @@ def train_adam(
             domains_data = resample_fn()
 
         training_manager_instance.optimizer_adam.zero_grad(set_to_none=True)
-        loss = training_manager_instance.compute_loss(domains_data)
+        loss = training_manager_instance.compute_loss(domains_data, step=epoch)
 
         if not torch.isfinite(loss):
             non_finite_streak += 1
