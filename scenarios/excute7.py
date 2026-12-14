@@ -61,7 +61,7 @@ angle_turn_1_rad = np.deg2rad(150.0)
 angle_turn_2_rad = np.deg2rad(210.0)
 
 current_turn_1 = 80.0
-current_turn_2 = 35.0
+current_turn_2 = -35.0
 
 iron_core_outer_outline = create_circle_polygon(0.0, 0.0, r_outer, 96)
 iron_core_hole_outline = create_circle_polygon(0.0, 0.0, r_inner, 96)
@@ -98,7 +98,7 @@ core_material_name = "steel_1008"
 coil_material_name = "copper"
 inner_air_material_name = "air"
 
-print("Step 1 of 4: Setting up PINN model and toroidal core with asymmetric two-turn winding.")
+print("Step 1 of 4: Setting up PINN model and toroidal core with asymmetric counter-wound two-turn winding.")
 pinn_model = ElectroMagneticPINN()
 sim_domain = pinn_model.simulation_domain_engine_instance
 
@@ -287,7 +287,7 @@ sim_domain.build_background_domain(
 
 pinn_model.update_electromagnetic_pinn()
 
-print("Step 2 of 4: Verifying geometry and collocation sampling.")
+print("\nStep 2 of 4: Verifying geometry and collocation sampling.")
 sim_domain.display(resolution=200)
 pinn_model.display_training_points_count()
 pinn_model.visualize_collocation_sampling(
@@ -295,9 +295,9 @@ pinn_model.visualize_collocation_sampling(
     show=True
 )
 
-print("Step 3 of 4: Executing PINN training or loading checkpoint.")
+print("\nStep 3 of 4: Executing PINN training or loading checkpoint.")
 if re_train_pinn:
-    print("Training PINN model on toroidal core with asymmetric two-turn winding...")
+    print("Training PINN model on toroidal core with asymmetric counter-wound two-turn winding...")
     pinn_model.execute_training_process()
     print(f"Saving PINN checkpoint '{checkpoint_name}'...")
     pinn_model.save_checkpoint(checkpoint_name)
@@ -305,7 +305,7 @@ else:
     print(f"Loading existing PINN checkpoint '{checkpoint_name}'...")
     pinn_model.load_checkpoint(checkpoint_name)
 
-print("Step 4 of 4: Evaluating permeability L2 error and plotting fields.")
+print("\nStep 4 of 4: Evaluating permeability L2 error and plotting fields.")
 pinn_model.evaluate_permeability_l2_error()
 save_fig_path = output_dir / "pinn_fields_toroidal_core_asymmetric_two_turn.png"
 pinn_model.plot_fields(resolution=240, save_path=str(save_fig_path), show=True)
