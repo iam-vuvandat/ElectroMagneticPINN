@@ -119,7 +119,7 @@ sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 pinn_model.sampler_config.dynamic_resampling = True
 pinn_model.sampler_config.resample_interval = 2500
 pinn_model.sampler_config.enable_budget_incremental_sampling = False
-pinn_model.sampler_config.total_point_budget = 45000
+pinn_model.sampler_config.total_point_budget = 60000
 pinn_model.sampler_config.initial_budget_ratio = 0.4
 pinn_model.sampler_config.incremental_start_epoch = 2000
 pinn_model.sampler_config.incremental_interval = 200
@@ -257,8 +257,8 @@ for c_name, c_outline, c_current in coil_specs:
     coil_dom.training_config.interface_bn_weight = 1.0
     coil_dom.training_config.interface_ht_weight = 1.0
     coil_dom.training_config.sampling_density_multiplier = 1.0
-    coil_dom.training_config.number_of_interior_points = 500
-    coil_dom.training_config.number_of_surface_points = 1000
+    coil_dom.training_config.number_of_interior_points = 2500
+    coil_dom.training_config.number_of_surface_points = 5000
 
     coil_dom.network_config.hidden_layers = 4
     coil_dom.network_config.hidden_neurons = 64
