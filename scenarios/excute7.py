@@ -264,8 +264,7 @@ sim_domain.build_background_domain(
 
 pinn_model.update_electromagnetic_pinn()
 
-print("
-Step 2 of 4: Verifying geometry and collocation sampling.")
+print("Step 2 of 4: Verifying geometry and collocation sampling.")
 sim_domain.display(resolution=200)
 pinn_model.display_training_points_count()
 pinn_model.visualize_collocation_sampling(
@@ -283,8 +282,7 @@ else:
     print(f"Loading existing PINN checkpoint '{checkpoint_name}'...")
     pinn_model.load_checkpoint(checkpoint_name)
 
-print("
-Step 4 of 4: Evaluating permeability L2 error and plotting fields.")
+print("Step 4 of 4: Evaluating permeability L2 error and plotting fields.")
 pinn_model.evaluate_permeability_l2_error()
 save_fig_path = output_dir / "pinn_fields_toroidal_core_single_side_winding.png"
 pinn_model.plot_fields(resolution=240, save_path=str(save_fig_path), show=True)
