@@ -117,6 +117,10 @@ pinn_model.visualization_config.b_mag_vmax = None
 pinn_model.training_config.enable_linear_warmup_stage = True
 pinn_model.training_config.enable_nonlinear_adaptation_stage = False
 
+pinn_model.training_config.enable_config_optimizer = True
+pinn_model.training_config.config_pde_weight = 1.0
+pinn_model.training_config.config_interface_weight = 1.0
+
 epochs_warmup_target = 25000
 fpi_iterations = 5
 epochs_per_fpi = 5000

@@ -202,13 +202,19 @@ def compute_loss(training_manager_instance, domains_data):
             w_bc = float(getattr(boundary_obj.training_config, 'boundary_loss_weight', 1.0))
             total_bc_tensor = w_bc * raw_bc_loss
 
-    total_loss = (
-        total_pde_tensor
-        + total_az_tensor
+    interface_bc_tensor = (
+        total_az_tensor
         + total_bn_tensor
         + total_ht_tensor
         + total_bc_tensor
     )
+
+    total_loss = total_pde_tensor + interface_bc_tensor
+
+    training_manager_instance.last_loss_components = {
+        "pde": total_pde_tensor,
+        "interface_bc": interface_bc_tensor
+    }
 
     training_manager_instance.last_loss_tensors = {
         "pde_loss": total_pde_tensor.detach(),

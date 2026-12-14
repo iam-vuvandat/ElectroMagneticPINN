@@ -40,6 +40,10 @@ class ElectroMagneticPINN:
             enable_nonlinear_adaptation_stage=True,
             linear_warmup_epochs_ratio=0.3,
 
+            enable_config_optimizer=True,
+            config_pde_weight=1.0,
+            config_interface_weight=1.0,
+
             adam_learning_rate=1e-3,
             adam_eta_min=1e-6,
             fpi_lr_begin=3e-4,

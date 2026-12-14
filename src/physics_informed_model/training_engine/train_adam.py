@@ -1,6 +1,7 @@
 import time
 import torch
 import torch.optim as optim
+from training_engine.config_optimizer import apply_per_subnetwork_config
 
 
 def train_adam(
@@ -24,6 +25,10 @@ def train_adam(
     t_cfg = getattr(pinn, 'training_config', None)
     s_cfg = getattr(pinn, 'sampler_config', None)
     sampler = getattr(pinn, 'collocation_sampler_instance', None)
+
+    enable_config = bool(getattr(t_cfg, 'enable_config_optimizer', True))
+    config_w_pde = float(getattr(t_cfg, 'config_pde_weight', 1.0))
+    config_w_if = float(getattr(t_cfg, 'config_interface_weight', 1.0))
 
     budget_mode = bool(getattr(s_cfg, 'enable_budget_incremental_sampling', False)) and sampler is not None
     inc_start_p = int(getattr(s_cfg, 'incremental_start_epoch', 2000))
@@ -107,7 +112,21 @@ def train_adam(
             continue
         non_finite_streak = 0
 
-        loss.backward()
+        loss_components = getattr(training_manager_instance, 'last_loss_components', None)
+        if enable_config and loss_components is not None:
+            apply_per_subnetwork_config(
+                model=model,
+                optimizer=training_manager_instance.optimizer_adam,
+                pde_loss=loss_components["pde"],
+                interface_bc_loss=loss_components["interface_bc"],
+                w_pde=config_w_pde,
+                w_if=config_w_if
+            )
+        else:
+            loss.backward()
+
+        training_manager_instance.last_loss_components = None
+
         if max_clip_norm > 0.0:
             torch.nn.utils.clip_grad_norm_(model.networks.parameters(), max_norm=max_clip_norm)
         training_manager_instance.optimizer_adam.step()
