@@ -49,6 +49,27 @@ def create_circle_polygon(center_x, center_y, radius, num_points):
     ]
 
 
+def synchronize_shared_fourier_basis(pinn_arch):
+    if pinn_arch is None or not hasattr(pinn_arch, "networks"):
+        return
+    reference_b = getattr(pinn_arch, "B_matrix_background", None)
+    if reference_b is None:
+        for net_key in pinn_arch.networks.keys():
+            candidate_b = getattr(pinn_arch, f"B_matrix_{net_key}", None)
+            if candidate_b is not None:
+                reference_b = candidate_b
+                break
+    if reference_b is None:
+        return
+
+    shared_b = reference_b.detach().clone()
+    for net_key in pinn_arch.networks.keys():
+        buf_name = f"B_matrix_{net_key}"
+        target_b = getattr(pinn_arch, buf_name, None)
+        if target_b is not None and target_b.shape == shared_b.shape:
+            target_b.copy_(shared_b)
+
+
 r_inner = 0.007
 r_outer = 0.010
 wire_radius = 0.0006
@@ -79,6 +100,9 @@ core_material_name = "steel_1008"
 coil_material_name = "copper"
 inner_air_material_name = "air"
 
+shared_fourier_sigma = 1.5
+shared_fourier_mapping_size = 128
+
 print("Step 1 of 4: Setting up PINN model and toroidal core with left-side single-turn winding.")
 pinn_model = ElectroMagneticPINN()
 sim_domain = pinn_model.simulation_domain_engine_instance
@@ -89,13 +113,13 @@ sim_domain.physics_config.auto_scale_field_factor = 1.5
 sim_domain.physics_config.allow_overlapping_domains = False
 
 sim_domain.boundary.physics_config.potential_value = 0.0
-sim_domain.boundary.training_config.number_of_boundary_points = 1500
+sim_domain.boundary.training_config.number_of_boundary_points = 2000
 sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
 pinn_model.sampler_config.dynamic_resampling = True
 pinn_model.sampler_config.resample_interval = 2500
 pinn_model.sampler_config.enable_budget_incremental_sampling = False
-pinn_model.sampler_config.total_point_budget = 35000
+pinn_model.sampler_config.total_point_budget = 45000
 pinn_model.sampler_config.initial_budget_ratio = 0.4
 pinn_model.sampler_config.incremental_start_epoch = 2000
 pinn_model.sampler_config.incremental_interval = 200
@@ -170,17 +194,21 @@ iron_core.training_config.interface_bn_weight = 1.0
 iron_core.training_config.interface_ht_weight = 1.0
 iron_core.training_config.sampling_density_multiplier = 1.0
 iron_core.training_config.number_of_interior_points = 3500
-iron_core.training_config.number_of_surface_points = 4500
+iron_core.training_config.number_of_surface_points = 7000
 
 iron_core.network_config.hidden_layers = 4
-iron_core.network_config.hidden_neurons = 64
+iron_core.network_config.hidden_neurons = 96
 iron_core.network_config.activation_function = nn.Tanh()
-iron_core.network_config.fourier_features = False
+iron_core.network_config.fourier_features = True
+iron_core.network_config.fourier_sigma = shared_fourier_sigma
+iron_core.network_config.fourier_mapping_size = shared_fourier_mapping_size
 
 iron_core.nu_network_config.hidden_layers = 4
 iron_core.nu_network_config.hidden_neurons = 64
 iron_core.nu_network_config.activation_function = nn.Tanh()
-iron_core.nu_network_config.fourier_features = False
+iron_core.nu_network_config.fourier_features = True
+iron_core.nu_network_config.fourier_sigma = shared_fourier_sigma
+iron_core.nu_network_config.fourier_mapping_size = shared_fourier_mapping_size
 iron_core.build_domain()
 print(f"Domain 'iron_core' section area: {iron_core.section_area:.6e} m^2.")
 
@@ -202,12 +230,14 @@ inner_air_hole.training_config.interface_bn_weight = 1.0
 inner_air_hole.training_config.interface_ht_weight = 1.0
 inner_air_hole.training_config.sampling_density_multiplier = 1.0
 inner_air_hole.training_config.number_of_interior_points = 2000
-inner_air_hole.training_config.number_of_surface_points = 3000
+inner_air_hole.training_config.number_of_surface_points = 4000
 
 inner_air_hole.network_config.hidden_layers = 4
-inner_air_hole.network_config.hidden_neurons = 64
+inner_air_hole.network_config.hidden_neurons = 96
 inner_air_hole.network_config.activation_function = nn.Tanh()
-inner_air_hole.network_config.fourier_features = False
+inner_air_hole.network_config.fourier_features = True
+inner_air_hole.network_config.fourier_sigma = shared_fourier_sigma
+inner_air_hole.network_config.fourier_mapping_size = shared_fourier_mapping_size
 inner_air_hole.build_domain()
 print(f"Domain 'inner_air_hole' section area: {inner_air_hole.section_area:.6e} m^2.")
 
@@ -227,13 +257,15 @@ for c_name, c_outline, c_current in coil_specs:
     coil_dom.training_config.interface_bn_weight = 1.0
     coil_dom.training_config.interface_ht_weight = 1.0
     coil_dom.training_config.sampling_density_multiplier = 1.0
-    coil_dom.training_config.number_of_interior_points = 400
-    coil_dom.training_config.number_of_surface_points = 800
+    coil_dom.training_config.number_of_interior_points = 500
+    coil_dom.training_config.number_of_surface_points = 1000
 
     coil_dom.network_config.hidden_layers = 4
     coil_dom.network_config.hidden_neurons = 64
     coil_dom.network_config.activation_function = nn.Tanh()
-    coil_dom.network_config.fourier_features = False
+    coil_dom.network_config.fourier_features = True
+    coil_dom.network_config.fourier_sigma = shared_fourier_sigma
+    coil_dom.network_config.fourier_mapping_size = shared_fourier_mapping_size
     coil_dom.build_domain()
     print(f"Domain '{c_name}' section area: {coil_dom.section_area:.6e} m^2, current density Jz: {coil_dom.current_density:.6e} A/m^2.")
 
@@ -248,10 +280,12 @@ bg_training_cfg = SimpleNamespace(
     number_of_surface_points=0
 )
 bg_network_cfg = SimpleNamespace(
-    hidden_layers=4,
+    hidden_layers=5,
     hidden_neurons=128,
     activation_function=nn.Tanh(),
-    fourier_features=False
+    fourier_features=True,
+    fourier_sigma=shared_fourier_sigma,
+    fourier_mapping_size=shared_fourier_mapping_size
 )
 sim_domain.build_background_domain(
     domain_name="background",
@@ -260,6 +294,8 @@ sim_domain.build_background_domain(
 )
 
 pinn_model.update_electromagnetic_pinn()
+synchronize_shared_fourier_basis(pinn_model.pinn_architecture_instance)
+print(f"Synchronized shared Fourier feature matrix across all sub-networks (sigma = {shared_fourier_sigma}, mapping_size = {shared_fourier_mapping_size}).")
 
 print("\nStep 2 of 4: Verifying geometry and collocation sampling.")
 sim_domain.display(resolution=200)
