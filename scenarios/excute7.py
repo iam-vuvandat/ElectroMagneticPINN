@@ -118,7 +118,7 @@ pinn_model.training_config.enable_linear_warmup_stage = True
 pinn_model.training_config.enable_nonlinear_adaptation_stage = False
 
 pinn_model.training_config.enable_config_optimizer = True
-pinn_model.training_config.config_pde_weight = 1.0
+pinn_model.training_config.config_pde_weight = 3.0
 pinn_model.training_config.config_interface_weight = 1.0
 
 epochs_warmup_target = 25000
@@ -138,12 +138,12 @@ pinn_model.training_config.fpi_net_fit_tolerance = 3e-2
 pinn_model.training_config.number_of_adam_epochs = total_adam_epochs
 pinn_model.training_config.linear_warmup_epochs_ratio = epochs_warmup_target / total_adam_epochs
 
-pinn_model.training_config.adam_learning_rate = 5e-4
+pinn_model.training_config.adam_learning_rate = 1e-3
 pinn_model.training_config.adam_eta_min = 5e-5
 pinn_model.training_config.fpi_lr_begin = 2.5e-5
 pinn_model.training_config.fpi_lr_finish = 1e-5
 pinn_model.training_config.target_loss_threshold = 1e-6
-pinn_model.training_config.grad_clip_max_norm = 1.0
+pinn_model.training_config.grad_clip_max_norm = 5.0
 pinn_model.training_config.max_non_finite_streak = 5
 pinn_model.training_config.adam_log_interval = 100
 
