@@ -37,12 +37,11 @@ plt.rcParams.update({
 
 
 def main():
-    output_dir = Path(parent_directory) / "figure_hole_geometry_test"
+    output_dir = Path(parent_directory) / "figure_solid_yoke_geometry_test"
     output_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_name = "toymodel_with_hole_test"
+    checkpoint_name = "toymodel_solid_yoke_test"
 
     yoke_outline = [[-0.06, -0.04], [0.06, -0.04], [0.06, 0.0], [-0.06, 0.0]]
-    yoke_hole = [[-0.03, -0.028], [0.03, -0.028], [0.03, -0.012], [-0.03, -0.012]]
     magnet_left_outline = [[-0.05, 0.0], [-0.005, 0.0], [-0.005, 0.018], [-0.05, 0.018]]
     magnet_right_outline = [[0.005, 0.0], [0.05, 0.0], [0.05, 0.018], [0.005, 0.018]]
 
@@ -52,7 +51,7 @@ def main():
     magnet_material_name = "NdFe30"
     yoke_material_name = "steel_1008"
 
-    print("[1/4] PINN MODEL & HOLED GEOMETRY SETUP")
+    print("[1/4] PINN MODEL & SOLID YOKE GEOMETRY SETUP")
     pinn_model = ElectroMagneticPINN()
     sim_domain = pinn_model.simulation_domain_engine_instance
 
@@ -63,14 +62,13 @@ def main():
     sim_domain.x_boundaries_tuple = (-0.12, 0.12)
     sim_domain.y_boundaries_tuple = (-0.12, 0.12)
 
-    sim_domain.boundary.physics_config.enforce_method = "soft_loss"
     sim_domain.boundary.physics_config.potential_value = 0.0
-    sim_domain.boundary.training_config.number_of_boundary_points = 2000
+    sim_domain.boundary.training_config.number_of_boundary_points = 8000
     sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
     pinn_model.sampler_config.dynamic_resampling = True
-    pinn_model.sampler_config.resample_interval = 10
-    pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
+    pinn_model.sampler_config.resample_interval = 100
+    pinn_model.sampler_config.enable_budget_incremental_sampling = False
 
     pinn_model.visualization_config.active = True
     pinn_model.visualization_config.display_colab_frames = True
@@ -80,38 +78,16 @@ def main():
     pinn_model.visualization_config.az_vmin = -0.02
     pinn_model.visualization_config.az_vmax = 0.01
 
-    pinn_model.training_config.enable_curriculum_weighting = False
-    pinn_model.training_config.curriculum_steepness = 15.0
-    pinn_model.training_config.curriculum_order = ("loss_ht", "loss_a", "loss_bn", "loss_pde")
-    pinn_model.training_config.curriculum_min_weights = {
-        "loss_ht": 1.0,
-        "loss_a": 0.02,
-        "loss_bc": 0.05,
-        "loss_bn": 0.01,
-        "loss_pde": 1e-3
-    }
-    pinn_model.training_config.curriculum_max_weights = {
-        "loss_ht": 1.0,
-        "loss_a": 1.0,
-        "loss_bc": 1.0,
-        "loss_bn": 1.0,
-        "loss_pde": 1.0
-    }
-
-    pinn_model.training_config.enable_relobralo = False
-    pinn_model.training_config.relobralo_alpha = 0.999
-    pinn_model.training_config.relobralo_rho = 0.999
-    pinn_model.training_config.relobralo_temperature = 1.0
-
     pinn_model.training_config.enable_linear_warmup_stage = True
     pinn_model.training_config.enable_nonlinear_adaptation_stage = True
-    pinn_model.training_config.enable_lbfgs_refinement_stage = False
 
-    pinn_model.training_config.enable_lbfgs_after_warmup = False
-    pinn_model.training_config.lbfgs_warmup_iterations = 0
-
-    pinn_model.training_config.enable_lbfgs_after_fpi_step = False
-    pinn_model.training_config.lbfgs_fpi_step_iterations = 0
+    pinn_model.training_config.enable_adam_l2_evaluation = False
+    pinn_model.training_config.adam_l2_eval_interval = 1000
+    pinn_model.training_config.adam_l2_eval_points_per_domain = 2000
+    pinn_model.training_config.adam_l2_metric = "B"
+    pinn_model.training_config.adam_l2_tolerance = 1e-3
+    pinn_model.training_config.adam_l2_patience = 1
+    pinn_model.training_config.adam_l2_eval_initial_snapshot = False
 
     epochs_warmup_target = 10000
     fpi_iterations = 10
@@ -132,8 +108,7 @@ def main():
     pinn_model.training_config.adam_learning_rate = 5e-4
     pinn_model.training_config.adam_eta_min = 5e-5
     pinn_model.training_config.fpi_lr_begin = 5e-5
-    pinn_model.training_config.fpi_lr_finish = 5e-5
-    pinn_model.training_config.adam_lr_scheduler = "linear"
+    pinn_model.training_config.fpi_lr_finish = 1e-5
     pinn_model.training_config.target_loss_threshold = 5e-4
     pinn_model.training_config.grad_clip_max_norm = 1.0
     pinn_model.training_config.max_non_finite_streak = 5
@@ -144,24 +119,24 @@ def main():
     pinn_model.training_config.fit_nu_epochs = 5000
     pinn_model.training_config.fit_nu_lr = 1e-3
 
-    pinn_model.training_config.number_of_lbfgs_iterations = 0
-    pinn_model.training_config.lbfgs_learning_rate = 0.5
-
     iron_yoke = sim_domain.create_material_domain(
         domain_name="iron_yoke",
         material_name=yoke_material_name,
-        outline=yoke_outline,
-        holes=[yoke_hole]
+        outline=yoke_outline
     )
     iron_yoke.physics_config.relative_permeability = 1000.0
     iron_yoke.physics_config.coercive = [0.0, 0.0]
     iron_yoke.physics_config.current = 0.0
     iron_yoke.physics_config.is_nonlinear = True
 
-    iron_yoke.training_config.pde_fading_beta = 0.0
+    iron_yoke.training_config.pde_weight = 1.0
+    iron_yoke.training_config.interface_weight = 1.0
+    iron_yoke.training_config.interface_potential_weight = 1.0
+    iron_yoke.training_config.interface_bn_weight = 1.0
+    iron_yoke.training_config.interface_ht_weight = 1.0
     iron_yoke.training_config.sampling_density_multiplier = 1.0
     iron_yoke.training_config.number_of_interior_points = 4000
-    iron_yoke.training_config.number_of_surface_points = 8000
+    iron_yoke.training_config.number_of_surface_points = 16000
 
     iron_yoke.network_config.hidden_layers = 4
     iron_yoke.network_config.hidden_neurons = 128
@@ -177,7 +152,7 @@ def main():
     iron_yoke.nu_network_config.fourier_sigma = 0.9
     iron_yoke.nu_network_config.fourier_mapping_size = 256
     iron_yoke.build_domain()
-    print(f"[*] iron_yoke net section area (with hole subtracted): {iron_yoke.section_area:.6e} m^2")
+    print(f"[*] iron_yoke net section area: {iron_yoke.section_area:.6e} m^2")
 
     magnet_left = sim_domain.create_material_domain(
         domain_name="magnet_left",
@@ -186,8 +161,14 @@ def main():
         coercive_direction=magnet_left_coercive_dir
     )
     magnet_left.physics_config.is_nonlinear = False
+    magnet_left.training_config.pde_weight = 1.0
+    magnet_left.training_config.interface_weight = 1.0
+    magnet_left.training_config.interface_potential_weight = 1.0
+    magnet_left.training_config.interface_bn_weight = 1.0
+    magnet_left.training_config.interface_ht_weight = 1.0
+    magnet_left.training_config.sampling_density_multiplier = 1.0
     magnet_left.training_config.number_of_interior_points = 1000
-    magnet_left.training_config.number_of_surface_points = 4000
+    magnet_left.training_config.number_of_surface_points = 10000
     magnet_left.network_config.hidden_layers = 4
     magnet_left.network_config.hidden_neurons = 64
     magnet_left.network_config.activation_function = nn.Tanh()
@@ -203,8 +184,14 @@ def main():
         coercive_direction=magnet_right_coercive_dir
     )
     magnet_right.physics_config.is_nonlinear = False
+    magnet_right.training_config.pde_weight = 1.0
+    magnet_right.training_config.interface_weight = 1.0
+    magnet_right.training_config.interface_potential_weight = 1.0
+    magnet_right.training_config.interface_bn_weight = 1.0
+    magnet_right.training_config.interface_ht_weight = 1.0
+    magnet_right.training_config.sampling_density_multiplier = 1.0
     magnet_right.training_config.number_of_interior_points = 1000
-    magnet_right.training_config.number_of_surface_points = 4000
+    magnet_right.training_config.number_of_surface_points = 10000
     magnet_right.network_config.hidden_layers = 4
     magnet_right.network_config.hidden_neurons = 64
     magnet_right.network_config.activation_function = nn.Tanh()
@@ -214,7 +201,11 @@ def main():
     magnet_right.build_domain()
 
     bg_training_cfg = SimpleNamespace(
-        pde_fading_beta=0.0,
+        pde_weight=1.0,
+        interface_weight=1.0,
+        interface_potential_weight=1.0,
+        interface_bn_weight=1.0,
+        interface_ht_weight=1.0,
         sampling_density_multiplier=1.0,
         number_of_interior_points=10000,
         number_of_surface_points=0
@@ -235,17 +226,17 @@ def main():
 
     pinn_model.update_electromagnetic_pinn()
 
-    print("\n[2/4] VERIFYING GEOMETRY & COLLOCATION SAMPLING WITH HOLE")
+    print("\n[2/4] VERIFYING GEOMETRY & COLLOCATION SAMPLING")
     sim_domain.display(resolution=180)
     pinn_model.display_training_points_count()
     pinn_model.visualize_collocation_sampling(
-        save_path=str(output_dir / "collocation_points_with_hole.png"),
+        save_path=str(output_dir / "collocation_points_solid_yoke.png"),
         show=True
     )
 
     print("\n[3/4] EXECUTING PINN TRAINING / CHECKPOINT LOADING")
     if re_train_pinn:
-        print("[*] re_train_pinn = True: Training PINN model on holed geometry...")
+        print("[*] re_train_pinn = True: Training PINN model on solid yoke geometry...")
         pinn_model.execute_training_process()
         print(f"[*] Saving PINN checkpoint: '{checkpoint_name}'...")
         pinn_model.save_checkpoint(checkpoint_name)
@@ -255,7 +246,7 @@ def main():
 
     print("\n[4/4] EVALUATING PERMEABILITY L2 & PLOTTING FIELDS")
     pinn_model.evaluate_permeability_l2_error()
-    save_fig_path = output_dir / "pinn_fields_with_hole.png"
+    save_fig_path = output_dir / "pinn_fields_solid_yoke.png"
     pinn_model.plot_fields(resolution=200, save_path=str(save_fig_path), show=True)
     print(f"[*] Saved field solution plot to: {save_fig_path}")
 
