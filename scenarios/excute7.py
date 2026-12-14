@@ -187,7 +187,7 @@ iron_core.physics_config.coercive = [0.0, 0.0]
 iron_core.physics_config.current = 0.0
 iron_core.physics_config.is_nonlinear = True
 
-iron_core.training_config.pde_weight = 1.0
+iron_core.training_config.pde_weight = 500.0
 iron_core.training_config.interface_weight = 1.0
 iron_core.training_config.interface_potential_weight = 50.0
 iron_core.training_config.interface_bn_weight = 1.0
