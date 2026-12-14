@@ -63,11 +63,11 @@ def main():
     sim_domain.y_boundaries_tuple = (-0.12, 0.12)
 
     sim_domain.boundary.physics_config.potential_value = 0.0
-    sim_domain.boundary.training_config.number_of_boundary_points = 8000
-    sim_domain.boundary.training_config.boundary_loss_weight = 1.0
+    sim_domain.boundary.training_config.number_of_boundary_points = 2500
+    sim_domain.boundary.training_config.boundary_loss_weight = 10.0
 
     pinn_model.sampler_config.dynamic_resampling = True
-    pinn_model.sampler_config.resample_interval = 100
+    pinn_model.sampler_config.resample_interval = 25
     pinn_model.sampler_config.enable_budget_incremental_sampling = False
 
     pinn_model.visualization_config.active = True
@@ -131,26 +131,26 @@ def main():
 
     iron_yoke.training_config.pde_weight = 1.0
     iron_yoke.training_config.interface_weight = 1.0
-    iron_yoke.training_config.interface_potential_weight = 1.0
-    iron_yoke.training_config.interface_bn_weight = 1.0
+    iron_yoke.training_config.interface_potential_weight = 10.0
+    iron_yoke.training_config.interface_bn_weight = 2.0
     iron_yoke.training_config.interface_ht_weight = 1.0
     iron_yoke.training_config.sampling_density_multiplier = 1.0
-    iron_yoke.training_config.number_of_interior_points = 4000
-    iron_yoke.training_config.number_of_surface_points = 16000
+    iron_yoke.training_config.number_of_interior_points = 2000
+    iron_yoke.training_config.number_of_surface_points = 4000
 
     iron_yoke.network_config.hidden_layers = 4
     iron_yoke.network_config.hidden_neurons = 128
     iron_yoke.network_config.activation_function = nn.Tanh()
     iron_yoke.network_config.fourier_features = True
-    iron_yoke.network_config.fourier_sigma = 1.2
-    iron_yoke.network_config.fourier_mapping_size = 256
+    iron_yoke.network_config.fourier_sigma = 1.0
+    iron_yoke.network_config.fourier_mapping_size = 128
 
     iron_yoke.nu_network_config.hidden_layers = 4
     iron_yoke.nu_network_config.hidden_neurons = 64
     iron_yoke.nu_network_config.activation_function = nn.Tanh()
     iron_yoke.nu_network_config.fourier_features = True
     iron_yoke.nu_network_config.fourier_sigma = 0.9
-    iron_yoke.nu_network_config.fourier_mapping_size = 256
+    iron_yoke.nu_network_config.fourier_mapping_size = 128
     iron_yoke.build_domain()
     print(f"[*] iron_yoke net section area: {iron_yoke.section_area:.6e} m^2")
 
@@ -163,18 +163,18 @@ def main():
     magnet_left.physics_config.is_nonlinear = False
     magnet_left.training_config.pde_weight = 1.0
     magnet_left.training_config.interface_weight = 1.0
-    magnet_left.training_config.interface_potential_weight = 1.0
-    magnet_left.training_config.interface_bn_weight = 1.0
+    magnet_left.training_config.interface_potential_weight = 10.0
+    magnet_left.training_config.interface_bn_weight = 2.0
     magnet_left.training_config.interface_ht_weight = 1.0
     magnet_left.training_config.sampling_density_multiplier = 1.0
-    magnet_left.training_config.number_of_interior_points = 1000
-    magnet_left.training_config.number_of_surface_points = 10000
+    magnet_left.training_config.number_of_interior_points = 600
+    magnet_left.training_config.number_of_surface_points = 3000
     magnet_left.network_config.hidden_layers = 4
     magnet_left.network_config.hidden_neurons = 64
     magnet_left.network_config.activation_function = nn.Tanh()
     magnet_left.network_config.fourier_features = True
-    magnet_left.network_config.fourier_sigma = 1.2
-    magnet_left.network_config.fourier_mapping_size = 256
+    magnet_left.network_config.fourier_sigma = 1.0
+    magnet_left.network_config.fourier_mapping_size = 128
     magnet_left.build_domain()
 
     magnet_right = sim_domain.create_material_domain(
@@ -186,28 +186,28 @@ def main():
     magnet_right.physics_config.is_nonlinear = False
     magnet_right.training_config.pde_weight = 1.0
     magnet_right.training_config.interface_weight = 1.0
-    magnet_right.training_config.interface_potential_weight = 1.0
-    magnet_right.training_config.interface_bn_weight = 1.0
+    magnet_right.training_config.interface_potential_weight = 10.0
+    magnet_right.training_config.interface_bn_weight = 2.0
     magnet_right.training_config.interface_ht_weight = 1.0
     magnet_right.training_config.sampling_density_multiplier = 1.0
-    magnet_right.training_config.number_of_interior_points = 1000
-    magnet_right.training_config.number_of_surface_points = 10000
+    magnet_right.training_config.number_of_interior_points = 600
+    magnet_right.training_config.number_of_surface_points = 3000
     magnet_right.network_config.hidden_layers = 4
     magnet_right.network_config.hidden_neurons = 64
     magnet_right.network_config.activation_function = nn.Tanh()
     magnet_right.network_config.fourier_features = True
-    magnet_right.network_config.fourier_sigma = 1.2
-    magnet_right.network_config.fourier_mapping_size = 256
+    magnet_right.network_config.fourier_sigma = 1.0
+    magnet_right.network_config.fourier_mapping_size = 128
     magnet_right.build_domain()
 
     bg_training_cfg = SimpleNamespace(
         pde_weight=1.0,
         interface_weight=1.0,
-        interface_potential_weight=1.0,
-        interface_bn_weight=1.0,
+        interface_potential_weight=10.0,
+        interface_bn_weight=2.0,
         interface_ht_weight=1.0,
         sampling_density_multiplier=1.0,
-        number_of_interior_points=10000,
+        number_of_interior_points=4000,
         number_of_surface_points=0
     )
     bg_network_cfg = SimpleNamespace(
@@ -215,8 +215,8 @@ def main():
         hidden_neurons=256,
         activation_function=nn.Tanh(),
         fourier_features=True,
-        fourier_sigma=1.5,
-        fourier_mapping_size=256
+        fourier_sigma=1.0,
+        fourier_mapping_size=128
     )
     sim_domain.build_background_domain(
         domain_name="background",
