@@ -43,6 +43,8 @@ class ElectroMagneticPINN:
             enable_config_optimizer=True,
             config_pde_weight=1.0,
             config_interface_weight=1.0,
+            enable_adaptive_loss_balancing=True,
+            adaptive_loss_balance_interval=25,
 
             adam_learning_rate=1e-3,
             adam_eta_min=1e-6,

@@ -61,7 +61,9 @@ def _compute_two_vector_config_direction(g1_list, norm1, g2_list, norm2, w1=1.0,
         u_d = d_raw * inv_d
         proj_sum = proj_sum + torch.sum((g1 + g2) * u_d)
 
-    scale = proj_sum * inv_d
+    min_proj = 0.25 * (norm1 + norm2)
+    effective_proj = torch.maximum(proj_sum, min_proj)
+    scale = effective_proj * inv_d
     return [scale * d_raw for d_raw in d_raw_list]
 
 

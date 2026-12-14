@@ -108,6 +108,7 @@ class InterfaceLoss:
             return empty, empty, empty
 
         model = self.electro_magnetic_pinn.pinn_architecture_instance
+        sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
         if precomputed_geom is not None:
             nx, ny, tx, ty, corner_w, hx_a_star, hy_a_star, hx_b_star, hy_b_star = precomputed_geom
         else:
@@ -118,7 +119,11 @@ class InterfaceLoss:
         Az_a = model.forward_network(key_a, pts)
         Az_b = model.forward_network(key_b, pts)
 
-        err_val = (Az_a - Az_b) ** 2
+        use_c0_enrichment = bool(getattr(sim_domain.physics_config, 'enable_c0_interface_enrichment', True))
+        if use_c0_enrichment and 'background' in model.networks:
+            err_val = torch.zeros_like(Az_a)
+        else:
+            err_val = (Az_a - Az_b) ** 2
 
         grad_a = torch.autograd.grad(
             outputs=Az_a,
@@ -166,7 +171,8 @@ class InterfaceLoss:
         Ht_a_star = Hx_a_star * tx + Hy_a_star * ty
         Ht_b_star = Hx_b_star * tx + Hy_b_star * ty
 
-        err_Ht = corner_w * ((Ht_a_star - Ht_b_star) ** 2)
+        nu_pair_scale = torch.sqrt(torch.clamp(nu_a_star * nu_b_star, min=1e-12)).detach()
+        err_Ht = corner_w * (((Ht_a_star - Ht_b_star) / nu_pair_scale) ** 2)
 
         return err_val, err_Bn, err_Ht
 

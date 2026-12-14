@@ -87,6 +87,7 @@ sim_domain.physics_config.auto_scale = True
 sim_domain.physics_config.auto_scale_box_factor = 1.5
 sim_domain.physics_config.auto_scale_field_factor = 1.5
 sim_domain.physics_config.allow_overlapping_domains = False
+sim_domain.physics_config.enable_c0_interface_enrichment = True
 
 sim_domain.boundary.physics_config.potential_value = 0.0
 sim_domain.boundary.training_config.number_of_boundary_points = 1500
@@ -120,6 +121,8 @@ pinn_model.training_config.enable_nonlinear_adaptation_stage = False
 pinn_model.training_config.enable_config_optimizer = True
 pinn_model.training_config.config_pde_weight = 1.0
 pinn_model.training_config.config_interface_weight = 1.0
+pinn_model.training_config.enable_adaptive_loss_balancing = True
+pinn_model.training_config.adaptive_loss_balance_interval = 25
 
 epochs_warmup_target = 25000
 fpi_iterations = 5

@@ -41,7 +41,8 @@ class SimulationDomain:
             scale_L0=0.1,
             scale_H0=800000.0,
             scale_nu0=VACUUM_RELUCTIVITY,
-            allow_overlapping_domains=False
+            allow_overlapping_domains=False,
+            enable_c0_interface_enrichment=True
         )
 
         self.boundary = Boundary(simulation_domain=self)

@@ -34,6 +34,18 @@ class XPINNArchitecture(nn.Module):
         self.domain_count = sim_domain.get_domain_count()
         domains_list = sim_domain.domains_list
 
+        max_mapping_size = 0
+        for domain in domains_list:
+            cfg = domain.network_config
+            if getattr(cfg, 'fourier_features', False):
+                max_mapping_size = max(max_mapping_size, int(getattr(cfg, 'fourier_mapping_size', 128)))
+
+        if max_mapping_size > 0:
+            shared_base = torch.randn((max_mapping_size, self.input_dim))
+            self.register_buffer('_shared_fourier_base', shared_base)
+        else:
+            self._shared_fourier_base = None
+
         for domain in domains_list:
             d_name = getattr(domain, 'domain_name', '')
             if d_name == 'background':
@@ -50,8 +62,9 @@ class XPINNArchitecture(nn.Module):
 
             config = domain.network_config
             if config.fourier_features:
-                actual_input_dim = config.fourier_mapping_size * 2
-                B_mat = torch.randn((config.fourier_mapping_size, self.input_dim)) * config.fourier_sigma
+                m_size = int(config.fourier_mapping_size)
+                actual_input_dim = m_size * 2
+                B_mat = self._shared_fourier_base[:m_size].clone() * float(config.fourier_sigma)
                 self.register_buffer(f'B_matrix_{net_key}', B_mat)
             else:
                 actual_input_dim = self.input_dim

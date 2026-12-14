@@ -3,7 +3,10 @@ from types import SimpleNamespace
 import torch
 import torch.nn as nn
 
-from simulation_domain_engine.material_domain.polygon_signed_distance_field import compute_polygon_signed_distance_field
+from simulation_domain_engine.material_domain.polygon_signed_distance_field import (
+    compute_polygon_signed_distance_field,
+    compute_smooth_polygon_unsigned_distance,
+)
 from simulation_domain_engine.material_domain import assign_material as _assign_material_module
 from simulation_domain_engine.material_domain import assign_coercive_direction as _assign_coercive_direction_module
 from simulation_domain_engine.material_domain import build_domain as _build_domain_module
@@ -124,6 +127,37 @@ class MaterialDomain:
         ]
         min_hole_sdf = torch.stack(hole_sdfs, dim=0).min(dim=0).values
         return torch.maximum(sdf_outer, -min_hole_sdf)
+
+    def compute_smooth_interface_envelope(self, points_tensor: torch.Tensor, scale_length: float) -> torch.Tensor:
+        if self.outline_tensor is None:
+            raise RuntimeError(f"Domain '{self.domain_name}' must be built with build_domain() before evaluating envelope.")
+
+        d_outer = compute_smooth_polygon_unsigned_distance(self.outline_tensor, points_tensor)
+        if not self.hole_tensors:
+            return d_outer / max(float(scale_length), 1e-12)
+
+        dist_list = [d_outer] + [
+            compute_smooth_polygon_unsigned_distance(hole_tensor, points_tensor)
+            for hole_tensor in self.hole_tensors
+        ]
+        d_stack = torch.cat(dist_list, dim=1)
+        d_sq = d_stack * d_stack
+        num_loops = d_sq.shape[1]
+
+        prod_all = torch.prod(d_sq, dim=1, keepdim=True)
+        leave_one_list = []
+        for idx in range(num_loops):
+            if idx == 0:
+                others = d_sq[:, 1:]
+            elif idx == num_loops - 1:
+                others = d_sq[:, :-1]
+            else:
+                others = torch.cat([d_sq[:, :idx], d_sq[:, idx + 1:]], dim=1)
+            leave_one_list.append(torch.prod(others, dim=1, keepdim=True))
+
+        denom = torch.sum(torch.cat(leave_one_list, dim=1), dim=1, keepdim=True)
+        smooth_d = torch.sqrt((prod_all / (denom + 1e-30)) + 1e-24) - 1e-12
+        return smooth_d / max(float(scale_length), 1e-12)
 
     def evaluate_reluctivity(
         self,

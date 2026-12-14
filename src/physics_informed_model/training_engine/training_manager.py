@@ -82,8 +82,14 @@ class TrainingManager:
     def fit_nu_network_step(self, domains_data, alpha_damping=None, epochs=None, lr=None):
         return fit_nu_network_step(self, domains_data, alpha_damping=alpha_damping, epochs=epochs, lr=lr)
 
-    def compute_loss(self, domains_data):
-        return compute_loss(self, domains_data)
+    def compute_loss(self, domains_data, step=None, update_relobralo=False, is_resampling_step=False):
+        return compute_loss(
+            self,
+            domains_data,
+            step=step,
+            update_relobralo=update_relobralo,
+            is_resampling_step=is_resampling_step
+        )
 
     def train_adam(
         self,
