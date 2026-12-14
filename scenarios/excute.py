@@ -2,26 +2,14 @@ import os
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 
 import sys
-import subprocess
 import zipfile
 from pathlib import Path
-from types import SimpleNamespace
-import numpy as np
 import matplotlib.pyplot as plt
-import matplotlib.colors as mcolors
 import torch
 import torch.nn as nn
 
 torch.set_float32_matmul_precision("high")
 
-try:
-    import ansys.aedt.core
-except ImportError:
-    if "google.colab" in sys.modules:
-        print("[*] Installing pyaedt library on Colab...")
-        subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "pyaedt"])
-
-re_simulation_fem = False
 re_train_pinn = True
 
 current_directory = os.path.dirname(os.path.abspath(__file__))
@@ -33,9 +21,7 @@ if parent_directory not in sys.path:
 if pinn_module_path not in sys.path:
     sys.path.insert(0, pinn_module_path)
 
-from src.ansys_aedt.maxwell_2d.toy_model_1.toy_model_1 import ToyModel1
 from src.physics_informed_model.electro_magnetic_pinn import ElectroMagneticPINN
-from src.ansys_aedt.maxwell_2d.toy_model_1.plot_flux_density import ANSYS_FEM_HEX_COLORS
 from src.physics_informed_model.checkpoint_engine.save_checkpoint import resolve_checkpoint_filepath
 
 plt.rcParams.update({
@@ -50,14 +36,13 @@ plt.rcParams.update({
 
 
 def main():
-    output_dir = Path(parent_directory) / "figure_high_precision_simulation_test"
+    output_dir = Path(parent_directory) / "figure_pure_xpinn_simulation"
     output_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_name = "toymodel1_curriculum_relobralo"
+    checkpoint_name = "toymodel1_pure_xpinn"
 
     yoke_outline = [[-0.06, -0.03], [0.06, -0.03], [0.06, 0.0], [-0.06, 0.0]]
     magnet_left_outline = [[-0.05, 0.0], [-0.005, 0.0], [-0.005, 0.018], [-0.05, 0.018]]
     magnet_right_outline = [[0.005, 0.0], [0.05, 0.0], [0.05, 0.018], [0.005, 0.018]]
-    region_outline = [[-0.12, -0.12], [0.12, -0.12], [0.12, 0.12], [-0.12, 0.12]]
 
     magnet_left_coercive_dir = (0, 1)
     magnet_right_coercive_dir = (0, -1)
@@ -65,55 +50,7 @@ def main():
     magnet_material_name = "NdFe30"
     yoke_material_name = "steel_1008"
 
-    print("[1/4] ANSYS MAXWELL FEM SIMULATION PROCESSING")
-    toy_model = ToyModel1()
-    fem_config = toy_model.configuration
-
-    fem_config.name = "toy_model_1"
-    fem_config.version = "2025.2"
-    fem_config.solution_type = "Magnetostatic"
-
-    fem_config.geometry.yoke.outline = yoke_outline
-    fem_config.geometry.magnet_left.outline = magnet_left_outline
-    fem_config.geometry.magnet_left.coercive_direction = magnet_left_coercive_dir
-    fem_config.geometry.magnet_right.outline = magnet_right_outline
-    fem_config.geometry.magnet_right.coercive_direction = magnet_right_coercive_dir
-    fem_config.geometry.region.outline = region_outline
-
-    fem_config.materials.yoke_material = yoke_material_name
-    fem_config.materials.magnet_material_left = "NdFe30 - Copy"
-    fem_config.materials.magnet_material_right = "NdFe30 - Copy (2)"
-    fem_config.materials.region_material = "vacuum"
-
-    fem_config.analysis.setup_name = "Setup1"
-    fem_config.analysis.max_passes = 10
-    fem_config.analysis.min_passes = 2
-    fem_config.analysis.percent_error = 1.0
-    fem_config.analysis.max_element_length = "0.025mm"
-
-    fld_path = Path(parent_directory) / "src" / "ansys_aedt" / "maxwell_2d" / "toy_model_1" / "flux_density.fld"
-    fem_config.analysis.b_fld_path = str(fld_path)
-    fem_config.analysis.grid_min = ["-120mm", "-120mm", "0mm"]
-    fem_config.analysis.grid_max = ["120mm", "120mm", "0mm"]
-    fem_config.analysis.grid_step = ["1mm", "1mm", "0mm"]
-
-    if re_simulation_fem:
-        print("[*] re_simulation_fem = True: Creating model and running FEM simulation on Ansys Maxwell...")
-        toy_model.create_model()
-        toy_model.run_simulation()
-        toy_model.export_flux_density(export_path=str(fld_path))
-    else:
-        print("[*] re_simulation_fem = False: Reading FEM field data directly from .fld file...")
-        if not fld_path.exists():
-            raise FileNotFoundError(f"FEM field data file not found at: {fld_path}. Please set re_simulation_fem = True to simulate.")
-        toy_model.export_flux_density(export_path=str(fld_path))
-
-    field_record = toy_model.record.flux_density_field
-    fem_x_mm = field_record.x
-    fem_y_mm = field_record.y
-    fem_b_mag = field_record.b_mag
-
-    print("[2/4] PINN MODEL SETUP (CURRICULUM WARM-UP + GLOBAL RELOBRALO)")
+    print("[1/4] PURE XPINN MODEL & GEOMETRY SETUP")
     pinn_model = ElectroMagneticPINN()
     sim_domain = pinn_model.simulation_domain_engine_instance
 
@@ -124,14 +61,12 @@ def main():
     sim_domain.x_boundaries_tuple = (-0.12, 0.12)
     sim_domain.y_boundaries_tuple = (-0.12, 0.12)
 
-    sim_domain.boundary.physics_config.enforce_method = "soft_loss"
     sim_domain.boundary.physics_config.potential_value = 0.0
     sim_domain.boundary.training_config.number_of_boundary_points = 2000
     sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
     pinn_model.sampler_config.dynamic_resampling = True
     pinn_model.sampler_config.resample_interval = 10
-    pinn_model.sampler_config.resample_points_before_lbfgs_stage = False
 
     pinn_model.visualization_config.active = True
     pinn_model.visualization_config.display_colab_frames = True
@@ -141,38 +76,8 @@ def main():
     pinn_model.visualization_config.az_vmin = -0.02
     pinn_model.visualization_config.az_vmax = 0.01
 
-    pinn_model.training_config.enable_curriculum_weighting = False
-    pinn_model.training_config.curriculum_steepness = 15.0
-    pinn_model.training_config.curriculum_order = ("loss_ht", "loss_a", "loss_bn", "loss_pde")
-    pinn_model.training_config.curriculum_min_weights = {
-        "loss_ht": 1.0,
-        "loss_a": 0.02,
-        "loss_bc": 0.05,
-        "loss_bn": 0.01,
-        "loss_pde": 1e-3
-    }
-    pinn_model.training_config.curriculum_max_weights = {
-        "loss_ht": 1.0,
-        "loss_a": 1.0,
-        "loss_bc": 1.0,
-        "loss_bn": 1.0,
-        "loss_pde": 1.0
-    }
-
-    pinn_model.training_config.enable_relobralo = False
-    pinn_model.training_config.relobralo_alpha = 0.999
-    pinn_model.training_config.relobralo_rho = 0.999
-    pinn_model.training_config.relobralo_temperature = 1.0
-
     pinn_model.training_config.enable_linear_warmup_stage = True
     pinn_model.training_config.enable_nonlinear_adaptation_stage = True
-    pinn_model.training_config.enable_lbfgs_refinement_stage = False
-
-    pinn_model.training_config.enable_lbfgs_after_warmup = False
-    pinn_model.training_config.lbfgs_warmup_iterations = 0
-
-    pinn_model.training_config.enable_lbfgs_after_fpi_step = False
-    pinn_model.training_config.lbfgs_fpi_step_iterations = 0
 
     epochs_warmup_target = 10000
     fpi_iterations = 10
@@ -194,7 +99,6 @@ def main():
     pinn_model.training_config.adam_eta_min = 5e-5
     pinn_model.training_config.fpi_lr_begin = 5e-5
     pinn_model.training_config.fpi_lr_finish = 5e-5
-    pinn_model.training_config.adam_lr_scheduler = "linear"
     pinn_model.training_config.target_loss_threshold = 5e-4
     pinn_model.training_config.grad_clip_max_norm = 1.0
     pinn_model.training_config.max_non_finite_streak = 5
@@ -204,9 +108,6 @@ def main():
     pinn_model.training_config.pretrain_nu_lr = 1e-3
     pinn_model.training_config.fit_nu_epochs = 5000
     pinn_model.training_config.fit_nu_lr = 1e-3
-
-    pinn_model.training_config.number_of_lbfgs_iterations = 0
-    pinn_model.training_config.lbfgs_learning_rate = 0.5
 
     iron_yoke = sim_domain.create_material_domain(
         domain_name="iron_yoke",
@@ -218,7 +119,11 @@ def main():
     iron_yoke.physics_config.current = 0.0
     iron_yoke.physics_config.is_nonlinear = True
 
-    iron_yoke.training_config.pde_fading_beta = 0.0
+    iron_yoke.training_config.pde_weight = 1.0
+    iron_yoke.training_config.interface_weight = 1.0
+    iron_yoke.training_config.interface_potential_weight = 1.0
+    iron_yoke.training_config.interface_bn_weight = 1.0
+    iron_yoke.training_config.interface_ht_weight = 1.0
     iron_yoke.training_config.sampling_density_multiplier = 1.0
     iron_yoke.training_config.number_of_interior_points = 3000
     iron_yoke.training_config.number_of_surface_points = 6000
@@ -245,6 +150,12 @@ def main():
         coercive_direction=magnet_left_coercive_dir
     )
     magnet_left.physics_config.is_nonlinear = False
+    magnet_left.training_config.pde_weight = 1.0
+    magnet_left.training_config.interface_weight = 1.0
+    magnet_left.training_config.interface_potential_weight = 1.0
+    magnet_left.training_config.interface_bn_weight = 1.0
+    magnet_left.training_config.interface_ht_weight = 1.0
+    magnet_left.training_config.sampling_density_multiplier = 1.0
     magnet_left.training_config.number_of_interior_points = 1000
     magnet_left.training_config.number_of_surface_points = 4000
     magnet_left.network_config.hidden_layers = 4
@@ -262,6 +173,12 @@ def main():
         coercive_direction=magnet_right_coercive_dir
     )
     magnet_right.physics_config.is_nonlinear = False
+    magnet_right.training_config.pde_weight = 1.0
+    magnet_right.training_config.interface_weight = 1.0
+    magnet_right.training_config.interface_potential_weight = 1.0
+    magnet_right.training_config.interface_bn_weight = 1.0
+    magnet_right.training_config.interface_ht_weight = 1.0
+    magnet_right.training_config.sampling_density_multiplier = 1.0
     magnet_right.training_config.number_of_interior_points = 1000
     magnet_right.training_config.number_of_surface_points = 4000
     magnet_right.network_config.hidden_layers = 4
@@ -272,30 +189,36 @@ def main():
     magnet_right.network_config.fourier_mapping_size = 256
     magnet_right.build_domain()
 
-    bg_training_cfg = SimpleNamespace(
-        pde_fading_beta=0.0,
-        sampling_density_multiplier=1.0,
-        number_of_interior_points=10000,
-        number_of_surface_points=0
-    )
-    bg_network_cfg = SimpleNamespace(
-        hidden_layers=4,
-        hidden_neurons=256,
-        activation_function=nn.Tanh(),
-        fourier_features=True,
-        fourier_sigma=1.5,
-        fourier_mapping_size=256
-    )
-    sim_domain.build_background_domain(
-        domain_name="background",
-        training_config=bg_training_cfg,
-        network_config=bg_network_cfg
-    )
+    bg_domain = sim_domain.build_background_domain(domain_name="background")
+    bg_domain.training_config.pde_weight = 1.0
+    bg_domain.training_config.interface_weight = 1.0
+    bg_domain.training_config.interface_potential_weight = 1.0
+    bg_domain.training_config.interface_bn_weight = 1.0
+    bg_domain.training_config.interface_ht_weight = 1.0
+    bg_domain.training_config.sampling_density_multiplier = 1.0
+    bg_domain.training_config.number_of_interior_points = 10000
+    bg_domain.training_config.number_of_surface_points = 0
+
+    bg_domain.network_config.hidden_layers = 4
+    bg_domain.network_config.hidden_neurons = 256
+    bg_domain.network_config.activation_function = nn.Tanh()
+    bg_domain.network_config.fourier_features = True
+    bg_domain.network_config.fourier_sigma = 1.5
+    bg_domain.network_config.fourier_mapping_size = 256
 
     pinn_model.update_electromagnetic_pinn()
 
+    print("\n[2/4] VERIFYING GEOMETRY & COLLOCATION SAMPLING")
+    sim_domain.display(resolution=180)
+    pinn_model.display_training_points_count()
+    pinn_model.visualize_collocation_sampling(
+        save_path=str(output_dir / "collocation_points_pure_xpinn.png"),
+        show=True
+    )
+
+    print("\n[3/4] EXECUTING PURE XPINN TRAINING / CHECKPOINT LOADING")
     if re_train_pinn:
-        print("[*] re_train_pinn = True: Training PINN model with Curriculum Warm-up + ReLoBRaLo...")
+        print("[*] re_train_pinn = True: Training Pure XPINN model...")
         pinn_model.execute_training_process()
         print(f"[*] Saving PINN checkpoint: '{checkpoint_name}'...")
         pinn_model.save_checkpoint(checkpoint_name)
@@ -303,90 +226,11 @@ def main():
         print(f"[*] re_train_pinn = False: Loading existing PINN checkpoint '{checkpoint_name}'...")
         pinn_model.load_checkpoint(checkpoint_name)
 
-    print("\n==================================================")
-    print("[3/4] COMPUTING PINN B-FIELD & PERMEABILITY L2 ON SYNCHRONIZED GRID")
-    print("==================================================")
+    print("\n[4/4] EVALUATING PERMEABILITY L2 & PLOTTING FIELDS")
     pinn_model.evaluate_permeability_l2_error()
-
-    res_x = len(fem_x_mm)
-    res_y = len(fem_y_mm)
-    x_m = fem_x_mm / 1000.0
-    y_m = fem_y_mm / 1000.0
-    X_m, Y_m = np.meshgrid(x_m, y_m)
-
-    eval_pts = torch.tensor(
-        np.column_stack((X_m.ravel(), Y_m.ravel())),
-        dtype=torch.float32,
-        device=pinn_model.computation_device
-    ).requires_grad_(True)
-
-    _, B_x_pinn, B_y_pinn = pinn_model.evaluate_fields(eval_pts, return_numpy=True)
-    pinn_b_mag = np.sqrt(B_x_pinn**2 + B_y_pinn**2).reshape(res_y, res_x)
-
-    delta_b_mag = np.abs(pinn_b_mag - fem_b_mag)
-    fem_b_max = np.max(fem_b_mag)
-    norm_error_percent = (delta_b_mag / fem_b_max) * 100.0
-
-    print("\n==================================================")
-    print("[4/4] PLOTTING AND COMPARING FEM VS PINN (3 PANELS)")
-    print("==================================================")
-    cmap_ansys = mcolors.LinearSegmentedColormap.from_list("ansys_fem_interp", ANSYS_FEM_HEX_COLORS, N=100)
-    levels = np.linspace(0.0, 2.0, 101)
-    norm = mcolors.BoundaryNorm(levels, ncolors=cmap_ansys.N, clip=True)
-
-    fig, axs = plt.subplots(1, 3, figsize=(21, 6), dpi=300)
-    extent = [fem_x_mm.min(), fem_x_mm.max(), fem_y_mm.min(), fem_y_mm.max()]
-
-    im0 = axs[0].imshow(
-        fem_b_mag,
-        extent=extent,
-        origin="lower",
-        cmap=cmap_ansys,
-        norm=norm,
-        aspect="equal"
-    )
-    axs[0].set_title(r"Ansys Maxwell 2D FEM $|B|$ (Tesla)", fontweight="bold")
-    axs[0].set_xlabel("X (mm)")
-    axs[0].set_ylabel("Y (mm)")
-    cbar0 = fig.colorbar(im0, ax=axs[0], pad=0.02)
-    cbar0.set_label(r"$|B|$ (T)")
-
-    im1 = axs[1].imshow(
-        pinn_b_mag,
-        extent=extent,
-        origin="lower",
-        cmap=cmap_ansys,
-        norm=norm,
-        aspect="equal"
-    )
-    axs[1].set_title(r"ElectroMagneticPINN $|B|$ (Tesla)", fontweight="bold")
-    axs[1].set_xlabel("X (mm)")
-    axs[1].set_ylabel("Y (mm)")
-    cbar1 = fig.colorbar(im1, ax=axs[1], pad=0.02)
-    cbar1.set_label(r"$|B|$ (T)")
-
-    im2 = axs[2].imshow(
-        norm_error_percent,
-        extent=extent,
-        origin="lower",
-        cmap="viridis",
-        vmin=0.0,
-        vmax=10.0,
-        aspect="equal"
-    )
-    axs[2].set_title(r"Normalized Error (%) [$\Delta|B| / B_{\mathrm{max}}$]", fontweight="bold")
-    axs[2].set_xlabel("X (mm)")
-    axs[2].set_ylabel("Y (mm)")
-    cbar2 = fig.colorbar(im2, ax=axs[2], pad=0.02)
-    cbar2.set_label("Normalized Error (%)")
-
-    plt.tight_layout()
-    save_fig_path = output_dir / "fem_vs_pinn_bmap_comparison_curriculum_relobralo.png"
-    plt.savefig(save_fig_path, dpi=300)
-    print(f"[*] Saved comparison plot to: {save_fig_path}")
-
-    print("[*] Displaying figure...")
-    plt.show()
+    save_fig_path = output_dir / "pure_xpinn_fields.png"
+    pinn_model.plot_fields(resolution=200, save_path=str(save_fig_path), show=True)
+    print(f"[*] Saved field solution plot to: {save_fig_path}")
 
     if "google.colab" in sys.modules:
         zip_path = Path(parent_directory) / f"{checkpoint_name}_results.zip"
@@ -420,7 +264,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
-
-    
