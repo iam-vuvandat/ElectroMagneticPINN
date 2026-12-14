@@ -69,7 +69,7 @@ def compute_polygon_signed_distance_field(vertices_tensor, points_tensor):
     return distance_sign * minimum_distances
 
 
-def compute_smooth_polygon_unsigned_distance(vertices_tensor, points_tensor):
+def compute_smooth_polygon_unsigned_distance(vertices_tensor, points_tensor, eps_scale=1e-6):
     if vertices_tensor is None:
         raise ValueError("MaterialDomain vertices must be set before computing smooth distance field.")
 
@@ -102,21 +102,8 @@ def compute_smooth_polygon_unsigned_distance(vertices_tensor, points_tensor):
     diff_vectors = points_tensor.unsqueeze(1) - closest_points
     dist_sq = torch.sum(diff_vectors * diff_vectors, dim=2)
 
-    num_edges = dist_sq.shape[1]
-    if num_edges == 1:
-        return torch.sqrt(dist_sq[:, 0:1] + 1e-24)
-
-    prod_all = torch.prod(dist_sq, dim=1, keepdim=True)
-    leave_one_list = []
-    for idx in range(num_edges):
-        if idx == 0:
-            others = dist_sq[:, 1:]
-        elif idx == num_edges - 1:
-            others = dist_sq[:, :-1]
-        else:
-            others = torch.cat([dist_sq[:, :idx], dist_sq[:, idx + 1:]], dim=1)
-        leave_one_list.append(torch.prod(others, dim=1, keepdim=True))
-
-    denom = torch.sum(torch.cat(leave_one_list, dim=1), dim=1, keepdim=True)
-    smooth_d_sq = prod_all / (denom + 1e-30)
-    return torch.sqrt(smooth_d_sq + 1e-24) - 1e-12
+    eps_val = max(float(eps_scale), 1e-12)
+    eps_sq = eps_val * eps_val
+    d_edges = torch.sqrt(dist_sq + eps_sq)
+    inv_sum = torch.sum(1.0 / d_edges, dim=1, keepdim=True)
+    return (1.0 / inv_sum) - eps_val

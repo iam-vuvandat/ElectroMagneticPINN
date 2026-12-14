@@ -132,32 +132,21 @@ class MaterialDomain:
         if self.outline_tensor is None:
             raise RuntimeError(f"Domain '{self.domain_name}' must be built with build_domain() before evaluating envelope.")
 
-        d_outer = compute_smooth_polygon_unsigned_distance(self.outline_tensor, points_tensor)
+        safe_scale = max(float(scale_length), 1e-12)
+        eps_phys = 1e-6 * safe_scale
+        d_outer = compute_smooth_polygon_unsigned_distance(self.outline_tensor, points_tensor, eps_scale=eps_phys)
         if not self.hole_tensors:
-            return d_outer / max(float(scale_length), 1e-12)
+            return d_outer / safe_scale
 
         dist_list = [d_outer] + [
-            compute_smooth_polygon_unsigned_distance(hole_tensor, points_tensor)
+            compute_smooth_polygon_unsigned_distance(hole_tensor, points_tensor, eps_scale=eps_phys)
             for hole_tensor in self.hole_tensors
         ]
         d_stack = torch.cat(dist_list, dim=1)
-        d_sq = d_stack * d_stack
-        num_loops = d_sq.shape[1]
-
-        prod_all = torch.prod(d_sq, dim=1, keepdim=True)
-        leave_one_list = []
-        for idx in range(num_loops):
-            if idx == 0:
-                others = d_sq[:, 1:]
-            elif idx == num_loops - 1:
-                others = d_sq[:, :-1]
-            else:
-                others = torch.cat([d_sq[:, :idx], d_sq[:, idx + 1:]], dim=1)
-            leave_one_list.append(torch.prod(others, dim=1, keepdim=True))
-
-        denom = torch.sum(torch.cat(leave_one_list, dim=1), dim=1, keepdim=True)
-        smooth_d = torch.sqrt((prod_all / (denom + 1e-30)) + 1e-24) - 1e-12
-        return smooth_d / max(float(scale_length), 1e-12)
+        d_loops = torch.sqrt(d_stack * d_stack + eps_phys * eps_phys)
+        inv_sum = torch.sum(1.0 / d_loops, dim=1, keepdim=True)
+        smooth_d = (1.0 / inv_sum) - eps_phys
+        return smooth_d / safe_scale
 
     def evaluate_reluctivity(
         self,
