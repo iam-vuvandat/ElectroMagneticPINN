@@ -53,7 +53,18 @@ class ElectroMagneticPINN:
 
             grad_clip_max_norm=1.0,
             max_non_finite_streak=5,
-            adam_log_interval=100
+            adam_log_interval=100,
+
+            enable_ntk_monitoring=True,
+            enable_ntk_weight_adaptation=True,
+            ntk_update_interval=250,
+            ntk_subsample_size=48,
+            ntk_balancing_mode="coupled_interface",
+            ntk_ema_beta=0.25,
+            ntk_min_weight=0.05,
+            ntk_max_weight=500.0,
+            ntk_interface_coupling_floor=1.0,
+            ntk_compute_spectrum=True
         )
 
         self.visualization_config = SimpleNamespace(
@@ -149,6 +160,29 @@ class ElectroMagneticPINN:
             points_per_domain=points_per_domain
         )
 
+    def evaluate_ntk_dynamics(self, domains_data=None, subsample_size=48, compute_spectrum=True):
+        if self.training_manager_instance is None:
+            self._build_system()
+        if domains_data is None:
+            domains_data = self.collocation_sampler_instance.generate_all_domain_points()
+        return self.training_manager_instance.ntk_tracker.evaluate_ntk_traces(
+            domains_data=domains_data,
+            subsample_size=subsample_size,
+            compute_spectrum=compute_spectrum,
+            save_gram_snapshot=compute_spectrum
+        )
+
+    def plot_ntk_dynamics(self, domains_data=None, subsample_size=48, save_path=None, show=True, figsize=(15, 11)):
+        from visualization.plot_ntk_dynamics import plot_ntk_dynamics
+        return plot_ntk_dynamics(
+            self,
+            domains_data=domains_data,
+            subsample_size=subsample_size,
+            save_path=save_path,
+            show=show,
+            figsize=figsize
+        )
+
     def plot_fields(self, resolution=180, save_path=None, show=False, figsize=(12, 10)):
         return plot_fields(self, resolution=resolution, save_path=save_path, show=show, figsize=figsize)
 
@@ -187,4 +221,3 @@ class ElectroMagneticPINN:
                 device=getattr(self, 'computation_device', torch.device('cuda'))
             )
         return self.collocation_sampler_instance.get_training_points_count(domains_data=domains_data)
-

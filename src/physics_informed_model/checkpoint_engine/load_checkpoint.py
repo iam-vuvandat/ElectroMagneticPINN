@@ -254,6 +254,13 @@ def load_checkpoint(pinn_instance, filepath=None):
             tm.fpi_tracker.load_state_dict(
                 checkpoint_data["fpi_tracker_state_dict"]
             )
+        if (
+            checkpoint_data.get("ntk_tracker_state_dict")
+            and getattr(tm, "ntk_tracker", None)
+        ):
+            tm.ntk_tracker.load_state_dict(
+                checkpoint_data["ntk_tracker_state_dict"]
+            )
         tm.completed_adam_epochs = checkpoint_data.get(
             "completed_adam_epochs", 0
         )
@@ -273,4 +280,3 @@ def load_checkpoint(pinn_instance, filepath=None):
 
     print(f"Checkpoint successfully loaded from: {path}")
     return pinn_instance
-

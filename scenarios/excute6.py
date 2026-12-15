@@ -138,6 +138,17 @@ def main():
     pinn_model.training_config.max_non_finite_streak = 5
     pinn_model.training_config.adam_log_interval = 100
 
+    pinn_model.training_config.enable_ntk_monitoring = True
+    pinn_model.training_config.enable_ntk_weight_adaptation = True
+    pinn_model.training_config.ntk_update_interval = 250
+    pinn_model.training_config.ntk_subsample_size = 48
+    pinn_model.training_config.ntk_balancing_mode = "coupled_interface"
+    pinn_model.training_config.ntk_ema_beta = 0.25
+    pinn_model.training_config.ntk_min_weight = 0.05
+    pinn_model.training_config.ntk_max_weight = 500.0
+    pinn_model.training_config.ntk_interface_coupling_floor = 1.0
+    pinn_model.training_config.ntk_compute_spectrum = True
+
     pinn_model.training_config.pretrain_nu_epochs = 6000
     pinn_model.training_config.pretrain_nu_lr = 5e-4
     pinn_model.training_config.fit_nu_epochs = 6000
@@ -155,7 +166,7 @@ def main():
     iron_core.physics_config.is_nonlinear = True
 
     iron_core.training_config.pde_weight = 1.0
-    iron_core.training_config.interface_weight = 10.0
+    iron_core.training_config.interface_weight = 1.0
     iron_core.training_config.interface_potential_weight = 1.0
     iron_core.training_config.interface_bn_weight = 1.0
     iron_core.training_config.interface_ht_weight = 1.0
@@ -191,7 +202,7 @@ def main():
     inner_air_hole.physics_config.is_nonlinear = False
 
     inner_air_hole.training_config.pde_weight = 1.0
-    inner_air_hole.training_config.interface_weight = 10.0
+    inner_air_hole.training_config.interface_weight = 1.0
     inner_air_hole.training_config.interface_potential_weight = 1.0
     inner_air_hole.training_config.interface_bn_weight = 1.0
     inner_air_hole.training_config.interface_ht_weight = 1.0
@@ -219,7 +230,7 @@ def main():
         coil_dom.physics_config.is_nonlinear = False
 
         coil_dom.training_config.pde_weight = 1.0
-        coil_dom.training_config.interface_weight = 10.0
+        coil_dom.training_config.interface_weight = 1.0
         coil_dom.training_config.interface_potential_weight = 1.0
         coil_dom.training_config.interface_bn_weight = 1.0
         coil_dom.training_config.interface_ht_weight = 1.0
@@ -238,7 +249,7 @@ def main():
 
     bg_domain = sim_domain.build_background_domain(domain_name="background")
     bg_domain.training_config.pde_weight = 1.0
-    bg_domain.training_config.interface_weight = 10.0
+    bg_domain.training_config.interface_weight = 1.0
     bg_domain.training_config.interface_potential_weight = 1.0
     bg_domain.training_config.interface_bn_weight = 1.0
     bg_domain.training_config.interface_ht_weight = 1.0
@@ -273,8 +284,29 @@ def main():
         print(f"Loading existing PINN checkpoint '{checkpoint_name}'...")
         pinn_model.load_checkpoint(checkpoint_name)
 
-    print("\nStep 4 of 4: Evaluating permeability L2 error and plotting fields.")
+    print("\nStep 4 of 4: Evaluating permeability L2 error, NTK dynamics, and plotting fields.")
     pinn_model.evaluate_permeability_l2_error()
+
+    _, _, ntk_spectrum = pinn_model.evaluate_ntk_dynamics(
+        subsample_size=48,
+        compute_spectrum=True
+    )
+    if ntk_spectrum:
+        print(
+            f"Final NTK spectrum summary: max_eig = {ntk_spectrum['max_eigenvalue']:.4e}, "
+            f"min_eig = {ntk_spectrum['min_eigenvalue']:.4e}, "
+            f"condition_number = {ntk_spectrum['condition_number']:.4e}, "
+            f"top_eigenvalues = {ntk_spectrum['top_eigenvalues']}."
+        )
+
+    save_ntk_fig_path = output_dir / "ntk_dynamics_square_core_rect_winding.png"
+    pinn_model.plot_ntk_dynamics(
+        subsample_size=48,
+        save_path=str(save_ntk_fig_path),
+        show=True
+    )
+    print(f"Saved NTK dynamics diagnostic plot to: {save_ntk_fig_path}")
+
     save_fig_path = output_dir / "pinn_fields_square_core_rect_winding.png"
     pinn_model.plot_fields(resolution=240, save_path=str(save_fig_path), show=True)
     print(f"Saved field solution plot to: {save_fig_path}")

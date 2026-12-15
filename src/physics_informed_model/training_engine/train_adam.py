@@ -40,7 +40,8 @@ def train_adam(
     base_lr = float(lr_begin) if lr_begin is not None else default_lr_begin
     eta_min = float(lr_finish) if lr_finish is not None else default_lr_finish
 
-    max_clip_norm = float(getattr(t_cfg, 'grad_clip_max_norm', 1.0))
+    raw_clip = getattr(t_cfg, 'grad_clip_max_norm', 1.0)
+    max_clip_norm = float(raw_clip) if raw_clip is not None else 0.0
     max_non_finite_streak = int(getattr(t_cfg, 'max_non_finite_streak', 5))
     log_interval = int(getattr(t_cfg, 'adam_log_interval', 100))
     target_loss_threshold = getattr(
@@ -48,6 +49,11 @@ def train_adam(
         'target_loss_threshold',
         getattr(training_manager_instance, 'target_loss_threshold', None)
     )
+
+    ntk_enabled = bool(getattr(t_cfg, 'enable_ntk_monitoring', True))
+    ntk_adapt = bool(getattr(t_cfg, 'enable_ntk_weight_adaptation', True))
+    ntk_interval = max(1, int(getattr(t_cfg, 'ntk_update_interval', 250)))
+    ntk_tracker = getattr(training_manager_instance, 'ntk_tracker', None)
 
     for param_group in training_manager_instance.optimizer_adam.param_groups:
         param_group['initial_lr'] = base_lr
@@ -81,6 +87,20 @@ def train_adam(
         if dynamic_resampling and resample_fn and epoch > 0 and epoch % resample_interval == 0:
             domains_data = resample_fn()
             print(f"Adam epoch {epoch + 1:05d} | resampled collocation points")
+
+        if ntk_enabled and ntk_tracker is not None and (epoch == 0 or (epoch + 1) % ntk_interval == 0):
+            if ntk_adapt:
+                ntk_tracker.update_weights(domains_data, step=training_manager_instance.global_step)
+            else:
+                compute_spec = bool(getattr(t_cfg, 'ntk_compute_spectrum', True))
+                ntk_tracker.evaluate_ntk_traces(
+                    domains_data,
+                    compute_spectrum=compute_spec,
+                    save_gram_snapshot=compute_spec
+                )
+            ntk_summary = ntk_tracker.format_diagnostics_summary()
+            if ntk_summary:
+                print(f"Adam epoch {epoch + 1:05d} | NTK_dynamics[{ntk_summary}]")
 
         training_manager_instance.optimizer_adam.zero_grad(set_to_none=True)
         loss = training_manager_instance.compute_loss(domains_data)

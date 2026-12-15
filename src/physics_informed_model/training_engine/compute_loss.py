@@ -72,10 +72,20 @@ def compute_loss(training_manager_instance, domains_data):
     domains_dict = domains_data.get("domains", domains_data)
     shared_dict = domains_data.get("shared_interfaces", {})
     pinn = training_manager_instance.electro_magnetic_pinn
+    t_cfg = getattr(pinn, 'training_config', None)
+    use_ntk_w = bool(getattr(t_cfg, 'enable_ntk_weight_adaptation', False))
+    ntk_tracker = getattr(training_manager_instance, 'ntk_tracker', None)
+    ntk_w = ntk_tracker.weights if (use_ntk_w and ntk_tracker is not None) else {}
+
     sim_domain = pinn.simulation_domain_engine_instance
     bg_domain = sim_domain.background_domain
     if_eval = training_manager_instance.interface_evaluator
     pde_eval = training_manager_instance.pde_evaluator
+
+    ntk_w_az = float(ntk_w.get("interface_Az", 1.0))
+    ntk_w_bn = float(ntk_w.get("interface_Bn", 1.0))
+    ntk_w_ht = float(ntk_w.get("interface_Ht", 1.0))
+    ntk_w_bc = float(ntk_w.get("boundary", 1.0))
 
     for key, data in domains_dict.items():
         domain = data["domain_object"]
@@ -118,8 +128,9 @@ def compute_loss(training_manager_instance, domains_data):
             )
 
             loss_pde_domain = torch.mean(res_pde ** 2)
-            w_pde = float(getattr(domain.training_config, 'pde_weight', 1.0))
-            total_pde_tensor = total_pde_tensor + (w_pde * loss_pde_domain)
+            w_pde_base = float(getattr(domain.training_config, 'pde_weight', 1.0))
+            w_pde_ntk = float(ntk_w.get(f"pde:{net_key}", 1.0))
+            total_pde_tensor = total_pde_tensor + (w_pde_base * w_pde_ntk * loss_pde_domain)
 
         outer_pts = data.get("outer_surface_points", data.get("surface_points"))
         if outer_pts is not None and outer_pts.shape[0] > 0 and net_key != 'background':
@@ -140,9 +151,9 @@ def compute_loss(training_manager_instance, domains_data):
                 pts=outer_pts, precomputed_geom=precomputed_geom
             )
             w_if = float(getattr(domain.training_config, 'interface_weight', 1.0))
-            w_az = float(getattr(domain.training_config, 'interface_potential_weight', 1.0))
-            w_bn = float(getattr(domain.training_config, 'interface_bn_weight', 1.0))
-            w_ht = float(getattr(domain.training_config, 'interface_ht_weight', 1.0))
+            w_az = float(getattr(domain.training_config, 'interface_potential_weight', 1.0)) * ntk_w_az
+            w_bn = float(getattr(domain.training_config, 'interface_bn_weight', 1.0)) * ntk_w_bn
+            w_ht = float(getattr(domain.training_config, 'interface_ht_weight', 1.0)) * ntk_w_ht
 
             total_az_tensor = total_az_tensor + (w_if * w_az * val_l)
             total_bn_tensor = total_bn_tensor + (w_if * w_bn * bn_l)
@@ -192,15 +203,15 @@ def compute_loss(training_manager_instance, domains_data):
             w_az = 0.5 * (
                 float(getattr(dom_a.training_config, 'interface_potential_weight', 1.0))
                 + float(getattr(dom_b.training_config, 'interface_potential_weight', 1.0))
-            )
+            ) * ntk_w_az
             w_bn = 0.5 * (
                 float(getattr(dom_a.training_config, 'interface_bn_weight', 1.0))
                 + float(getattr(dom_b.training_config, 'interface_bn_weight', 1.0))
-            )
+            ) * ntk_w_bn
             w_ht = 0.5 * (
                 float(getattr(dom_a.training_config, 'interface_ht_weight', 1.0))
                 + float(getattr(dom_b.training_config, 'interface_ht_weight', 1.0))
-            )
+            ) * ntk_w_ht
 
             total_az_tensor = total_az_tensor + (w_if * w_az * val_l)
             total_bn_tensor = total_bn_tensor + (w_if * w_bn * bn_l)
@@ -248,7 +259,7 @@ def compute_loss(training_manager_instance, domains_data):
                 Az_bc_pred = model.forward_network(net_key, sub_pts)
                 sq_err_sum = sq_err_sum + torch.sum((Az_bc_pred - pot_val_star) ** 2)
             raw_bc_loss = sq_err_sum / float(total_bc_count)
-            w_bc = float(getattr(boundary_obj.training_config, 'boundary_loss_weight', 1.0))
+            w_bc = float(getattr(boundary_obj.training_config, 'boundary_loss_weight', 1.0)) * ntk_w_bc
             total_bc_tensor = w_bc * raw_bc_loss
 
     total_loss = (
@@ -271,4 +282,3 @@ def compute_loss(training_manager_instance, domains_data):
     }
 
     return total_loss
-

@@ -9,6 +9,7 @@ from training_engine.compute_loss import (
 )
 from training_engine.train_adam import train_adam
 from training_engine.fpi_convergence_tracker import FPIConvergenceTracker
+from training_engine.ntk_tracker import EmpiricalNTKTracker
 
 
 class TrainingManager:
@@ -32,6 +33,9 @@ class TrainingManager:
         self.fpi_tracker = FPIConvergenceTracker(
             electro_magnetic_pinn=self.electro_magnetic_pinn,
             points_per_domain=fpi_eval_pts
+        )
+        self.ntk_tracker = EmpiricalNTKTracker(
+            electro_magnetic_pinn=self.electro_magnetic_pinn
         )
 
         self.last_loss_breakdown = {}
@@ -98,4 +102,3 @@ class TrainingManager:
             lr_begin=lr_begin,
             lr_finish=lr_finish
         )
-
