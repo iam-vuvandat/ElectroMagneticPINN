@@ -8,6 +8,7 @@ class CollocationSampler:
         self.seed = seed
         self.max_sampling_attempts = max_sampling_attempts
         self.sobol_engine = torch.quasirandom.SobolEngine(dimension=2, scramble=True, seed=self.seed)
+        self.rng = np.random.default_rng(self.seed)
         if device is not None:
             self.device = device
         elif electro_magnetic_pinn is not None and hasattr(electro_magnetic_pinn, 'computation_device'):
@@ -144,7 +145,7 @@ class CollocationSampler:
             if c <= 0:
                 continue
             if jitter:
-                t_local = (0.005 + 0.99 * np.random.rand(c, 1)).astype(np.float32)
+                t_local = (0.005 + 0.99 * self.rng.random((c, 1))).astype(np.float32)
             else:
                 u_base = (np.arange(c, dtype=np.float32) + 0.5) / float(c)
                 t_local = (0.02 + 0.96 * u_base)[:, None]
@@ -302,3 +303,4 @@ class CollocationSampler:
     def get_training_points_count(self, domains_data=None):
         from physics_domain.get_training_points_count import get_training_points_count
         return get_training_points_count(self, domains_data=domains_data)
+

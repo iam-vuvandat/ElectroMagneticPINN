@@ -155,3 +155,4 @@ def plot_fields(pinn_instance, resolution=180, save_path=None, show=False, figsi
         plt.close(fig)
 
     return fig, axs
+

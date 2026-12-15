@@ -184,10 +184,23 @@ def compute_loss(training_manager_instance, domains_data):
                 pts=pts, precomputed_geom=precomputed_geom
             )
             dom_a = pair_data["domain_a"]
-            w_if = float(getattr(dom_a.training_config, 'interface_weight', 1.0))
-            w_az = float(getattr(dom_a.training_config, 'interface_potential_weight', 1.0))
-            w_bn = float(getattr(dom_a.training_config, 'interface_bn_weight', 1.0))
-            w_ht = float(getattr(dom_a.training_config, 'interface_ht_weight', 1.0))
+            dom_b = pair_data["domain_b"]
+            w_if = 0.5 * (
+                float(getattr(dom_a.training_config, 'interface_weight', 1.0))
+                + float(getattr(dom_b.training_config, 'interface_weight', 1.0))
+            )
+            w_az = 0.5 * (
+                float(getattr(dom_a.training_config, 'interface_potential_weight', 1.0))
+                + float(getattr(dom_b.training_config, 'interface_potential_weight', 1.0))
+            )
+            w_bn = 0.5 * (
+                float(getattr(dom_a.training_config, 'interface_bn_weight', 1.0))
+                + float(getattr(dom_b.training_config, 'interface_bn_weight', 1.0))
+            )
+            w_ht = 0.5 * (
+                float(getattr(dom_a.training_config, 'interface_ht_weight', 1.0))
+                + float(getattr(dom_b.training_config, 'interface_ht_weight', 1.0))
+            )
 
             total_az_tensor = total_az_tensor + (w_if * w_az * val_l)
             total_bn_tensor = total_bn_tensor + (w_if * w_bn * bn_l)
@@ -258,3 +271,4 @@ def compute_loss(training_manager_instance, domains_data):
     }
 
     return total_loss
+

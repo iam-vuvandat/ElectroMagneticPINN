@@ -26,3 +26,4 @@ def validate_non_overlapping_domains(self, candidate_domain=None, check_resoluti
     if torch.any(strict_inside_counts > 1):
         raise ValueError("Geometry validation failed: overlapping material domains were detected.")
     return True
+

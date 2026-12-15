@@ -66,3 +66,4 @@ def compute_polygon_signed_distance_field(vertices_tensor, points_tensor):
     )
     
     return distance_sign * minimum_distances
+

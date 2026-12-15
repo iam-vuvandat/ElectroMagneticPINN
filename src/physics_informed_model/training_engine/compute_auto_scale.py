@@ -144,3 +144,4 @@ def compute_auto_scale(simulation_domain_instance):
         f"A0 = {simulation_domain_instance.A0:.6g} Wb/m."
     )
     return simulation_domain_instance
+

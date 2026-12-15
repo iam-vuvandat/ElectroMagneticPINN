@@ -183,9 +183,24 @@ class InterfaceLoss:
         loss_Bn = torch.mean(err_Bn)
         loss_Ht = torch.mean(err_Ht)
 
-        w_az = float(getattr(domain_a.training_config, 'interface_potential_weight', 1.0))
-        w_bn = float(getattr(domain_a.training_config, 'interface_bn_weight', 1.0))
-        w_ht = float(getattr(domain_a.training_config, 'interface_ht_weight', 1.0))
+        if domain_b is not None and getattr(domain_b, 'domain_name', '') != 'background':
+            w_az = 0.5 * (
+                float(getattr(domain_a.training_config, 'interface_potential_weight', 1.0))
+                + float(getattr(domain_b.training_config, 'interface_potential_weight', 1.0))
+            )
+            w_bn = 0.5 * (
+                float(getattr(domain_a.training_config, 'interface_bn_weight', 1.0))
+                + float(getattr(domain_b.training_config, 'interface_bn_weight', 1.0))
+            )
+            w_ht = 0.5 * (
+                float(getattr(domain_a.training_config, 'interface_ht_weight', 1.0))
+                + float(getattr(domain_b.training_config, 'interface_ht_weight', 1.0))
+            )
+        else:
+            w_az = float(getattr(domain_a.training_config, 'interface_potential_weight', 1.0))
+            w_bn = float(getattr(domain_a.training_config, 'interface_bn_weight', 1.0))
+            w_ht = float(getattr(domain_a.training_config, 'interface_ht_weight', 1.0))
 
         weighted_interface = w_az * loss_val + w_bn * loss_Bn + w_ht * loss_Ht
         return weighted_interface, loss_val, loss_Bn, loss_Ht
+

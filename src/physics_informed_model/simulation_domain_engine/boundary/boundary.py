@@ -46,3 +46,4 @@ class Boundary:
         t_params = torch.rand((n_pts, 1), dtype=torch.float32, device=device)
         pts_sampled = edge_starts[sampled_edges] + t_params * edge_vectors[sampled_edges]
         return pts_sampled.detach().requires_grad_(True)
+

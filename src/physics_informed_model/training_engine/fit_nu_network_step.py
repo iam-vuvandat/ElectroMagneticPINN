@@ -87,3 +87,4 @@ def fit_nu_network_step(training_manager_instance, domains_data, alpha_damping=N
             }
 
     return max_nu_diff
+

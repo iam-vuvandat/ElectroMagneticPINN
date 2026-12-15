@@ -3,6 +3,17 @@ import torch
 import torch.optim as optim
 
 
+def _compute_subnetwork_grad_norm(parameters):
+    sq_sum = None
+    for param in parameters:
+        if param.grad is not None:
+            param_sq = torch.sum(param.grad.detach() ** 2)
+            sq_sum = param_sq if sq_sum is None else (sq_sum + param_sq)
+    if sq_sum is None:
+        return 0.0
+    return float(torch.sqrt(sq_sum).item())
+
+
 def train_adam(
     training_manager_instance,
     epochs,
@@ -49,6 +60,16 @@ def train_adam(
         eta_min=eta_min
     )
 
+    domain_map = getattr(model, 'domain_map', {})
+    net_labels = {}
+    for nk in model.networks.keys():
+        dom = domain_map.get(nk)
+        net_labels[nk] = getattr(dom, 'domain_name', nk) if dom is not None else nk
+
+    window_raw_grad_max = {nk: 0.0 for nk in model.networks.keys()}
+    window_clip_hits = {nk: 0 for nk in model.networks.keys()}
+    window_steps = 0
+
     stop_reason = f"completed all {epochs} epochs"
     non_finite_streak = 0
     training_manager_instance.completed_adam_epochs = 0
@@ -59,12 +80,17 @@ def train_adam(
 
         if dynamic_resampling and resample_fn and epoch > 0 and epoch % resample_interval == 0:
             domains_data = resample_fn()
+            print(f"Adam epoch {epoch + 1:05d} | resampled collocation points")
 
         training_manager_instance.optimizer_adam.zero_grad(set_to_none=True)
         loss = training_manager_instance.compute_loss(domains_data)
 
         if not torch.isfinite(loss):
             non_finite_streak += 1
+            print(
+                f"Adam epoch {epoch + 1:05d} | warning: non-finite loss detected "
+                f"(streak {non_finite_streak}/{max_non_finite_streak})"
+            )
             if non_finite_streak >= max_non_finite_streak:
                 stop_reason = f"stopped early due to non-finite loss (NaN or Inf) for {max_non_finite_streak} consecutive steps"
                 break
@@ -72,9 +98,18 @@ def train_adam(
         non_finite_streak = 0
 
         loss.backward()
-        if max_clip_norm > 0.0:
-            for sub_net in model.networks.values():
-                torch.nn.utils.clip_grad_norm_(sub_net.parameters(), max_norm=max_clip_norm)
+
+        window_steps += 1
+        for nk, sub_net in model.networks.items():
+            if max_clip_norm > 0.0:
+                raw_norm = float(torch.nn.utils.clip_grad_norm_(sub_net.parameters(), max_norm=max_clip_norm).item())
+                if raw_norm > max_clip_norm:
+                    window_clip_hits[nk] += 1
+            else:
+                raw_norm = _compute_subnetwork_grad_norm(sub_net.parameters())
+            if raw_norm > window_raw_grad_max[nk]:
+                window_raw_grad_max[nk] = raw_norm
+
         training_manager_instance.optimizer_adam.step()
         scheduler_adam.step()
 
@@ -120,13 +155,22 @@ def train_adam(
             current_lr = training_manager_instance.optimizer_adam.param_groups[0]['lr']
             az_dom_bd = training_manager_instance.get_domain_az_breakdown()
             az_dom_str = ", ".join(f"{k}={v:.2e}" for k, v in az_dom_bd.items())
+            denom_steps = max(window_steps, 1)
+            grad_str = ", ".join(
+                f"{net_labels[nk]}={window_raw_grad_max[nk]:.2e}({100.0 * window_clip_hits[nk] / denom_steps:.0f}%)"
+                for nk in model.networks.keys()
+            )
             print(
                 f"Adam epoch {epoch + 1:05d} | lr = {current_lr:.2e} | total = {current_loss_value:.4e} | "
                 f"pde = {bd.get('pde_loss', 0.0):.3e} | "
                 f"interface(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e} | "
                 f"boundary = {bc_val:.2e} | Az_domains[{az_dom_str}] | "
-                f"time = {epoch_elapsed * 1000.0:.2f} ms"
+                f"grad_raw_max[{grad_str}] | time = {epoch_elapsed * 1000.0:.2f} ms"
             )
+            for nk in model.networks.keys():
+                window_raw_grad_max[nk] = 0.0
+                window_clip_hits[nk] = 0
+            window_steps = 0
 
         if training_manager_instance.visualizer and (
             is_vis_frame_step

@@ -14,3 +14,4 @@ def assign_material(self, material_name="air"):
 
     print(f"Domain '{self.domain_name}': assigned material '{mat.name}' (nonlinear = {self.physics_config.is_nonlinear}).")
     return self
+

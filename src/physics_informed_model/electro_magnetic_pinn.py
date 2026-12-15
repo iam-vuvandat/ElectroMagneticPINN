@@ -187,3 +187,4 @@ class ElectroMagneticPINN:
                 device=getattr(self, 'computation_device', torch.device('cuda'))
             )
         return self.collocation_sampler_instance.get_training_points_count(domains_data=domains_data)
+

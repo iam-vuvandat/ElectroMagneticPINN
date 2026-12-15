@@ -31,3 +31,4 @@ def assign_coercive_direction(self, direction=(0, 1)):
 
     print(f"Domain '{self.domain_name}': updated coercive field direction to {direction} with magnitude |Hc| = {hc_magnitude:.2f} A/m.")
     return self
+

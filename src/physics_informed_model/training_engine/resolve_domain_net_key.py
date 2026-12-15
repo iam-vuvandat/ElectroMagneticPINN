@@ -1,5 +1,4 @@
 def resolve_domain_net_key(domain, arch_instance):
-    """Xác định net_key khớp với khóa đã đăng ký trong XPINNArchitecture."""
     d_name = getattr(domain, 'domain_name', '')
     if d_name == 'background':
         return 'background'

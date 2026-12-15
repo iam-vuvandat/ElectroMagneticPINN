@@ -110,3 +110,4 @@ def save_checkpoint(pinn_instance, filepath=None):
         pickle.dump(checkpoint_data, f)
 
     print(f"Checkpoint successfully saved to: {path}")
+

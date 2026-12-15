@@ -15,3 +15,4 @@ def add_material_domain(self, domain_object):
     for idx, dom in enumerate(self.domains_list):
         dom.domain_id = idx + 1
     return self
+

@@ -72,3 +72,4 @@ def _build_system(pinn_instance):
         pinn_instance.visualizer_instance = TrainingVisualizer(electro_magnetic_pinn=pinn_instance)
 
     pinn_instance.training_manager_instance = TrainingManager(electro_magnetic_pinn=pinn_instance)
+

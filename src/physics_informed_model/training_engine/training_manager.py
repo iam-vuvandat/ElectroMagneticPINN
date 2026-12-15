@@ -98,3 +98,4 @@ class TrainingManager:
             lr_begin=lr_begin,
             lr_finish=lr_finish
         )
+

@@ -20,3 +20,4 @@ def compute_section_area(self):
 
     self.section_area = max(0.0, outer_area - holes_area)
     return self.section_area
+

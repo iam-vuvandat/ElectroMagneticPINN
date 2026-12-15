@@ -273,3 +273,4 @@ def load_checkpoint(pinn_instance, filepath=None):
 
     print(f"Checkpoint successfully loaded from: {path}")
     return pinn_instance
+

@@ -1,4 +1,3 @@
-# src/physics_informed_model/training_visualizer/generate_mp4.py
 import os
 import imageio
 

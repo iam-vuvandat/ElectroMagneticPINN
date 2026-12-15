@@ -10,3 +10,4 @@ def compute_constant_bh_curve(self):
 
     self.physics_config.bh_curve_data = [b_samples, h_samples]
     return self.physics_config.bh_curve_data
+

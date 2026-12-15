@@ -39,8 +39,11 @@ def evaluate_reluctivity(self, points_tensor, B_magnitude_tensor=None, is_nonlin
         t = (b_flat - b0) / (b1 - b0 + 1e-12)
         h_interp = h0 + t * (h1 - h0)
 
+        h_sat = h_pts[-1] + VACUUM_RELUCTIVITY * (b_flat - b_pts[-1])
+        h_eff = torch.where(b_flat > b_pts[-1], h_sat, h_interp)
+
         nu_zero = h_pts[1] / max(b_pts[1].item(), 1e-12)
-        nu_tensor = torch.where(b_flat > 1e-7, h_interp / torch.clamp(b_flat, min=1e-7), nu_zero)
+        nu_tensor = torch.where(b_flat > 1e-7, h_eff / torch.clamp(b_flat, min=1e-7), nu_zero)
         return nu_tensor.view(-1, 1)
 
     raise ValueError(f"Domain '{self.domain_name}' is missing valid bh_curve_data.")
