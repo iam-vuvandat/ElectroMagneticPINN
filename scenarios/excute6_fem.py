@@ -48,7 +48,7 @@ def draw_domain_outlines(ax, outer_outline, hole_outline, inner_coil_outline, ou
 
 def main():
     run_ansys_fem = True
-    use_nonlinear_bh = False
+    use_nonlinear_bh = True
     grid_resolution = 240
 
     output_dir = Path(parent_directory) / "figure_square_core_rect_winding_test"
@@ -88,7 +88,7 @@ def main():
     reg_y_min = y_mid - half_box
     reg_y_max = y_mid + half_box
 
-    print("Step 1 of 3: Configuring ToyModel2 geometry, materials, and current excitation.")
+    print("Step 1 of 3: Configuring ToyModel2 geometry, nonlinear materials, and current excitation.")
     fem_model = ToyModel2()
     cfg = fem_model.configuration
 

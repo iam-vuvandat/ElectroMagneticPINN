@@ -134,7 +134,7 @@ def main():
     pinn_model.training_config.fpi_lr_begin = 2.5e-5
     pinn_model.training_config.fpi_lr_finish = 1e-5
     pinn_model.training_config.target_loss_threshold = 1e-6
-    pinn_model.training_config.grad_clip_max_norm = 1.0
+    pinn_model.training_config.grad_clip_max_norm = None
     pinn_model.training_config.max_non_finite_streak = 5
     pinn_model.training_config.adam_log_interval = 100
 
@@ -154,7 +154,7 @@ def main():
     iron_core.physics_config.current = 0.0
     iron_core.physics_config.is_nonlinear = True
 
-    iron_core.training_config.pde_weight = 1.0
+    iron_core.training_config.pde_weight = 100.0
     iron_core.training_config.interface_weight = 1.0
     iron_core.training_config.interface_potential_weight = 1.0
     iron_core.training_config.interface_bn_weight = 1.0
