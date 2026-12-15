@@ -1,0 +1,35 @@
+import os
+import glob
+import time
+import subprocess
+
+
+def reset_ansys_environment():
+    print("In function reset_ansys_environment.")
+    print("{")
+
+    subprocess.run(
+        ["taskkill", "/F", "/IM", "ansysedt.exe", "/T"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL
+    )
+    subprocess.run(
+        ["taskkill", "/F", "/IM", "AnsysGRPC.exe", "/T"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL
+    )
+
+    ansoft_dir = os.path.expanduser(r"~\Documents\Ansoft")
+    for f in glob.glob(os.path.join(ansoft_dir, "*.aedt.auto")):
+        try:
+            os.remove(f)
+        except Exception:
+            pass
+
+    time.sleep(1)
+    print("In function reset_ansys_environment: Successfully killed Ansys tasks.")
+    print("}\n")
+
+
+if __name__ == "__main__":
+    reset_ansys_environment()

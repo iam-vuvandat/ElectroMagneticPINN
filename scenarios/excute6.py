@@ -64,7 +64,7 @@ def main():
     iron_core_outer_outline = create_rect_polygon(0.0, 0.0, outer_side, outer_side)
     iron_core_hole_outline = create_rect_polygon(0.0, 0.0, inner_side, inner_side)
 
-    coil_turn_current = 1200.0
+    coil_turn_current = 50.0
 
     x_in = -(half_inner - air_clearance - 0.5 * wire_width)
     y_in = 0.0
