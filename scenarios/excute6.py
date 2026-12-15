@@ -134,7 +134,7 @@ def main():
     pinn_model.training_config.fpi_lr_begin = 2.5e-5
     pinn_model.training_config.fpi_lr_finish = 1e-5
     pinn_model.training_config.target_loss_threshold = 1e-6
-    pinn_model.training_config.grad_clip_max_norm = 1.0
+    pinn_model.training_config.grad_clip_max_norm = 5.0
     pinn_model.training_config.max_non_finite_streak = 5
     pinn_model.training_config.adam_log_interval = 100
 
@@ -158,7 +158,7 @@ def main():
     iron_core.training_config.interface_weight = 10.0
     iron_core.training_config.interface_potential_weight = 1.0
     iron_core.training_config.interface_bn_weight = 1.0
-    iron_core.training_config.interface_ht_weight = 0.2
+    iron_core.training_config.interface_ht_weight = 1.0
     iron_core.training_config.sampling_density_multiplier = 1.0
     iron_core.training_config.number_of_interior_points = 3500
     iron_core.training_config.number_of_surface_points = 4500
@@ -166,8 +166,8 @@ def main():
     iron_core.network_config.hidden_layers = 4
     iron_core.network_config.hidden_neurons = 64
     iron_core.network_config.activation_function = nn.Tanh()
-    iron_core.network_config.fourier_features = True
-    iron_core.network_config.fourier_sigma = 1.5
+    iron_core.network_config.fourier_features = False
+    iron_core.network_config.fourier_sigma = 0.2
     iron_core.network_config.fourier_mapping_size = 256
 
     iron_core.nu_network_config.hidden_layers = 4
@@ -194,7 +194,7 @@ def main():
     inner_air_hole.training_config.interface_weight = 10.0
     inner_air_hole.training_config.interface_potential_weight = 1.0
     inner_air_hole.training_config.interface_bn_weight = 1.0
-    inner_air_hole.training_config.interface_ht_weight = 0.2
+    inner_air_hole.training_config.interface_ht_weight = 1.0
     inner_air_hole.training_config.sampling_density_multiplier = 1.0
     inner_air_hole.training_config.number_of_interior_points = 2000
     inner_air_hole.training_config.number_of_surface_points = 3000
@@ -202,8 +202,8 @@ def main():
     inner_air_hole.network_config.hidden_layers = 4
     inner_air_hole.network_config.hidden_neurons = 64
     inner_air_hole.network_config.activation_function = nn.Tanh()
-    inner_air_hole.network_config.fourier_features = True
-    inner_air_hole.network_config.fourier_sigma = 1.5
+    inner_air_hole.network_config.fourier_features = False
+    inner_air_hole.network_config.fourier_sigma = 0.2
     inner_air_hole.network_config.fourier_mapping_size = 256
     inner_air_hole.build_domain()
     print(f"Domain 'inner_air_hole' section area: {inner_air_hole.section_area:.6e} m^2.")
@@ -222,7 +222,7 @@ def main():
         coil_dom.training_config.interface_weight = 10.0
         coil_dom.training_config.interface_potential_weight = 1.0
         coil_dom.training_config.interface_bn_weight = 1.0
-        coil_dom.training_config.interface_ht_weight = 0.2
+        coil_dom.training_config.interface_ht_weight = 1.0
         coil_dom.training_config.sampling_density_multiplier = 1.0
         coil_dom.training_config.number_of_interior_points = 400
         coil_dom.training_config.number_of_surface_points = 800
@@ -241,7 +241,7 @@ def main():
     bg_domain.training_config.interface_weight = 10.0
     bg_domain.training_config.interface_potential_weight = 1.0
     bg_domain.training_config.interface_bn_weight = 1.0
-    bg_domain.training_config.interface_ht_weight = 0.2
+    bg_domain.training_config.interface_ht_weight = 1.0
     bg_domain.training_config.sampling_density_multiplier = 1.0
     bg_domain.training_config.number_of_interior_points = 9000
     bg_domain.training_config.number_of_surface_points = 0
@@ -249,8 +249,8 @@ def main():
     bg_domain.network_config.hidden_layers = 4
     bg_domain.network_config.hidden_neurons = 128
     bg_domain.network_config.activation_function = nn.Tanh()
-    bg_domain.network_config.fourier_features = True
-    bg_domain.network_config.fourier_sigma = 1.5
+    bg_domain.network_config.fourier_features = False
+    bg_domain.network_config.fourier_sigma = 0.2
     bg_domain.network_config.fourier_mapping_size = 256
 
     pinn_model.update_electromagnetic_pinn()
