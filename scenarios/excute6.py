@@ -110,7 +110,7 @@ def main():
     pinn_model.visualization_config.b_mag_vmax = None
 
     pinn_model.training_config.enable_linear_warmup_stage = True
-    pinn_model.training_config.enable_nonlinear_adaptation_stage = False
+    pinn_model.training_config.enable_nonlinear_adaptation_stage = True
 
     epochs_warmup_target = 25000
     fpi_iterations = 5
@@ -134,7 +134,7 @@ def main():
     pinn_model.training_config.fpi_lr_begin = 2.5e-5
     pinn_model.training_config.fpi_lr_finish = 1e-5
     pinn_model.training_config.target_loss_threshold = 1e-6
-    pinn_model.training_config.grad_clip_max_norm = 100
+    pinn_model.training_config.grad_clip_max_norm = 1.0
     pinn_model.training_config.max_non_finite_streak = 5
     pinn_model.training_config.adam_log_interval = 100
 
@@ -154,11 +154,11 @@ def main():
     iron_core.physics_config.current = 0.0
     iron_core.physics_config.is_nonlinear = True
 
-    iron_core.training_config.pde_weight = 100.0
-    iron_core.training_config.interface_weight = 1.0
+    iron_core.training_config.pde_weight = 1.0
+    iron_core.training_config.interface_weight = 10.0
     iron_core.training_config.interface_potential_weight = 1.0
     iron_core.training_config.interface_bn_weight = 1.0
-    iron_core.training_config.interface_ht_weight = 1.0
+    iron_core.training_config.interface_ht_weight = 0.2
     iron_core.training_config.sampling_density_multiplier = 1.0
     iron_core.training_config.number_of_interior_points = 3500
     iron_core.training_config.number_of_surface_points = 4500
@@ -191,10 +191,10 @@ def main():
     inner_air_hole.physics_config.is_nonlinear = False
 
     inner_air_hole.training_config.pde_weight = 1.0
-    inner_air_hole.training_config.interface_weight = 1.0
+    inner_air_hole.training_config.interface_weight = 10.0
     inner_air_hole.training_config.interface_potential_weight = 1.0
     inner_air_hole.training_config.interface_bn_weight = 1.0
-    inner_air_hole.training_config.interface_ht_weight = 1.0
+    inner_air_hole.training_config.interface_ht_weight = 0.2
     inner_air_hole.training_config.sampling_density_multiplier = 1.0
     inner_air_hole.training_config.number_of_interior_points = 2000
     inner_air_hole.training_config.number_of_surface_points = 3000
@@ -219,10 +219,10 @@ def main():
         coil_dom.physics_config.is_nonlinear = False
 
         coil_dom.training_config.pde_weight = 1.0
-        coil_dom.training_config.interface_weight = 1.0
+        coil_dom.training_config.interface_weight = 10.0
         coil_dom.training_config.interface_potential_weight = 1.0
         coil_dom.training_config.interface_bn_weight = 1.0
-        coil_dom.training_config.interface_ht_weight = 1.0
+        coil_dom.training_config.interface_ht_weight = 0.2
         coil_dom.training_config.sampling_density_multiplier = 1.0
         coil_dom.training_config.number_of_interior_points = 400
         coil_dom.training_config.number_of_surface_points = 800
@@ -238,10 +238,10 @@ def main():
 
     bg_domain = sim_domain.build_background_domain(domain_name="background")
     bg_domain.training_config.pde_weight = 1.0
-    bg_domain.training_config.interface_weight = 1.0
+    bg_domain.training_config.interface_weight = 10.0
     bg_domain.training_config.interface_potential_weight = 1.0
     bg_domain.training_config.interface_bn_weight = 1.0
-    bg_domain.training_config.interface_ht_weight = 1.0
+    bg_domain.training_config.interface_ht_weight = 0.2
     bg_domain.training_config.sampling_density_multiplier = 1.0
     bg_domain.training_config.number_of_interior_points = 9000
     bg_domain.training_config.number_of_surface_points = 0
