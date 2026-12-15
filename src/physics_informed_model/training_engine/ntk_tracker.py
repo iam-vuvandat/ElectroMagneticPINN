@@ -49,7 +49,7 @@ class EmpiricalNTKTracker:
             grads = torch.autograd.grad(
                 outputs=flat_res[i],
                 inputs=params,
-                retain_graph=(i < n_pts - 1),
+                retain_graph=True,
                 allow_unused=True
             )
             pt_sq = 0.0
@@ -81,7 +81,7 @@ class EmpiricalNTKTracker:
             grads = torch.autograd.grad(
                 outputs=flat_res[i],
                 inputs=all_params,
-                retain_graph=(i < n_pts - 1),
+                retain_graph=True,
                 allow_unused=True
             )
             for nk, g in zip(owner_map, grads):
@@ -252,7 +252,7 @@ class EmpiricalNTKTracker:
                         grads = torch.autograd.grad(
                             outputs=r_vec[i],
                             inputs=params,
-                            retain_graph=(i < m_rows - 1),
+                            retain_graph=True,
                             allow_unused=True
                         )
                         flat_g = torch.cat([
