@@ -38,6 +38,8 @@ class SimulationDomain:
             auto_scale_box_factor=1.5,
             auto_scale_field_factor=1.5,
             auto_scale_corner_factor=1.25,
+            auto_scale_length=False,
+            auto_scale_length_anisotropic=True,
             scale_L0=0.1,
             scale_H0=800000.0,
             scale_nu0=VACUUM_RELUCTIVITY,
@@ -166,4 +168,3 @@ class SimulationDomain:
             y_boundaries_tuple=y_boundaries_tuple,
             resolution=resolution
         )
-

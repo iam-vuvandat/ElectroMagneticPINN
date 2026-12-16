@@ -90,6 +90,8 @@ def main():
     sim_domain.physics_config.auto_scale = True
     sim_domain.physics_config.auto_scale_box_factor = 1.5
     sim_domain.physics_config.auto_scale_field_factor = 1.5
+    sim_domain.physics_config.auto_scale_length = True
+    sim_domain.physics_config.auto_scale_length_anisotropic = True
     sim_domain.physics_config.allow_overlapping_domains = False
 
     sim_domain.boundary.physics_config.potential_value = 0.0

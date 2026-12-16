@@ -52,7 +52,9 @@ class MaterialDomain:
             activation_function=nn.SiLU(),
             fourier_features=True,
             fourier_sigma=1.2,
-            fourier_mapping_size=128
+            fourier_mapping_size=128,
+            auto_scale_length=None,
+            auto_scale_length_anisotropic=None
         )
 
         self.nu_network_config = SimpleNamespace(
@@ -61,7 +63,9 @@ class MaterialDomain:
             activation_function=nn.SiLU(),
             fourier_features=False,
             fourier_sigma=1.0,
-            fourier_mapping_size=32
+            fourier_mapping_size=32,
+            auto_scale_length=None,
+            auto_scale_length_anisotropic=None
         )
 
         self.outline_tensor: Optional[torch.Tensor] = None
@@ -140,4 +144,3 @@ class MaterialDomain:
 
     def evaluate_current_density(self, points_tensor: torch.Tensor) -> torch.Tensor:
         return _evaluate_current_density_module.evaluate_current_density(self, points_tensor)
-

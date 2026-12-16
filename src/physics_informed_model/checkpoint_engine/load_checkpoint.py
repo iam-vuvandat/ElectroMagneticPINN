@@ -52,7 +52,9 @@ def _copy_namespace(src_ns, dst_ns):
 
 def _infer_network_config_from_state_dict(state_dict, prefix, net_key):
     b_key = f"B_matrix_{net_key}" if prefix == "networks" else f"B_matrix_nu_{net_key}"
+    c_key = f"coord_center_{net_key}" if prefix == "networks" else f"coord_center_nu_{net_key}"
     has_fourier = b_key in state_dict
+    has_local_scale = c_key in state_dict
     mapping_size = int(state_dict[b_key].shape[0]) if has_fourier else 32
 
     weight_indices = []
@@ -75,6 +77,8 @@ def _infer_network_config_from_state_dict(state_dict, prefix, net_key):
         fourier_features=has_fourier,
         fourier_sigma=1.0,
         fourier_mapping_size=mapping_size,
+        auto_scale_length=has_local_scale,
+        auto_scale_length_anisotropic=None,
     )
 
 
@@ -273,4 +277,3 @@ def load_checkpoint(pinn_instance, filepath=None):
 
     print(f"Checkpoint successfully loaded from: {path}")
     return pinn_instance
-
