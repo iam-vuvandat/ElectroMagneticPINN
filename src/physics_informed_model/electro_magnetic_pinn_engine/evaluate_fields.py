@@ -42,3 +42,5 @@ def evaluate_fields(pinn_instance, points_tensor, return_numpy=False):
         )
 
     return A_z_phys.detach(), B_x_phys.detach(), B_y_phys.detach()
+
+

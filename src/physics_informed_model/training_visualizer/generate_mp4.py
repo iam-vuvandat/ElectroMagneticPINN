@@ -21,3 +21,5 @@ def generate_mp4(visualizer_instance):
         writer.close()
     except Exception:
         pass
+
+

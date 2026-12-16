@@ -80,3 +80,5 @@ def plot_collocation_sampling(domains_data, save_path=None, show=True):
 
     return fig, ax
 
+
+

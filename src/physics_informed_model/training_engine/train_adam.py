@@ -48,6 +48,8 @@ def train_adam(
         'target_loss_threshold',
         getattr(training_manager_instance, 'target_loss_threshold', None)
     )
+    use_alm = bool(getattr(t_cfg, 'enable_alm_interface', False))
+    alm_adam_interval = int(getattr(t_cfg, 'alm_adam_update_interval', 500))
 
     for param_group in training_manager_instance.optimizer_adam.param_groups:
         param_group['initial_lr'] = base_lr
@@ -113,6 +115,9 @@ def train_adam(
         training_manager_instance.optimizer_adam.step()
         scheduler_adam.step()
 
+        if use_alm and alm_adam_interval > 0 and (epoch + 1) % alm_adam_interval == 0:
+            training_manager_instance.interface_evaluator.update_lagrange_multipliers(domains_data)
+
         epoch_elapsed = time.perf_counter() - epoch_start_time
         training_manager_instance.completed_adam_epochs = epoch + 1
 
@@ -125,6 +130,7 @@ def train_adam(
             is_log_step
             or is_vis_frame_step
             or training_manager_instance.visualizer is not None
+            or target_loss_threshold is not None
         )
 
         if need_breakdown:
@@ -132,7 +138,7 @@ def train_adam(
             current_loss_value = bd["total"]
         else:
             bd = None
-            current_loss_value = loss.item() if target_loss_threshold is not None else None
+            current_loss_value = loss.item()
 
         if training_manager_instance.visualizer:
             training_manager_instance.visualizer.record_history(

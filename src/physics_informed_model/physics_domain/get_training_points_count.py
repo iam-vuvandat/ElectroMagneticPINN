@@ -41,3 +41,5 @@ def get_training_points_count(collocation_sampler_instance, domains_data=None):
         "total": total_points
     }
 
+
+

@@ -8,6 +8,7 @@ from training_engine.compute_loss import (
     materialize_domain_az_breakdown
 )
 from training_engine.train_adam import train_adam
+from training_engine.train_lbfgs import train_lbfgs
 from training_engine.fpi_convergence_tracker import FPIConvergenceTracker
 
 
@@ -99,3 +100,25 @@ class TrainingManager:
             lr_finish=lr_finish
         )
 
+    def train_lbfgs(
+        self,
+        outer_iterations,
+        domains_data,
+        max_iter=None,
+        history_size=None,
+        lr=None,
+        tolerance_grad=None,
+        tolerance_change=None,
+        log_interval=None
+    ):
+        return train_lbfgs(
+            self,
+            outer_iterations=outer_iterations,
+            domains_data=domains_data,
+            max_iter=max_iter,
+            history_size=history_size,
+            lr=lr,
+            tolerance_grad=tolerance_grad,
+            tolerance_change=tolerance_change,
+            log_interval=log_interval
+        )

@@ -16,3 +16,5 @@ def evaluate_magnetization_vector(self, points_tensor):
     hy_tensor = torch.full((points_tensor.shape[0], 1), float(coercive_cfg[1]), dtype=points_tensor.dtype, device=points_tensor.device)
     return hx_tensor, hy_tensor
 
+
+

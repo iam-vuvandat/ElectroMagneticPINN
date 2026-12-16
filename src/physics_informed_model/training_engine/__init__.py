@@ -8,6 +8,7 @@ from .compute_loss import (
     materialize_domain_az_breakdown
 )
 from .train_adam import train_adam
+from .train_lbfgs import train_lbfgs
 from .fpi_convergence_tracker import FPIConvergenceTracker
 
 __all__ = [
@@ -19,6 +20,6 @@ __all__ = [
     "materialize_loss_breakdown",
     "materialize_domain_az_breakdown",
     "train_adam",
+    "train_lbfgs",
     "FPIConvergenceTracker"
 ]
-

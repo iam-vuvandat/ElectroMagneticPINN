@@ -20,3 +20,5 @@ def generate_gif(visualizer_instance):
     except Exception as e:
         print(f"Unable to display training animation inline: {e}")
 
+
+

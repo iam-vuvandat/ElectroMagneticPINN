@@ -28,7 +28,22 @@ def forward_network(self, network_key, xy):
     else:
         x_input = xy_normalized
 
-    return self.networks[actual_key](x_input)
+    out = self.networks[actual_key](x_input)
+
+    if actual_key == 'background':
+        t_cfg = getattr(self.electro_magnetic_pinn, 'training_config', None)
+        if getattr(t_cfg, 'enable_hard_outer_bc', False):
+            x_min, x_max = sim_domain.x_boundaries_tuple
+            y_min, y_max = sim_domain.y_boundaries_tuple
+            inv_l0_sq = 1.0 / max(sim_domain.L0 * sim_domain.L0, 1e-24)
+            dist_x = (xy[:, 0:1] - x_min) * (x_max - xy[:, 0:1]) * inv_l0_sq
+            dist_y = (xy[:, 1:2] - y_min) * (y_max - xy[:, 1:2]) * inv_l0_sq
+            boundary_obj = getattr(sim_domain, 'boundary', None)
+            pot_phys = float(getattr(boundary_obj.physics_config, 'potential_value', 0.0)) if boundary_obj is not None else 0.0
+            pot_star = pot_phys / max(sim_domain.A0, 1e-12)
+            out = pot_star + (dist_x * dist_y) * out
+
+    return out
 
 
 def forward_nu_network(self, network_key, xy):
@@ -54,4 +69,3 @@ def forward_nu_network(self, network_key, xy):
     raw_nu = self.nu_networks[actual_key](x_input)
     nu_star = torch.nn.functional.softplus(raw_nu) + 1e-6
     return nu_star
-

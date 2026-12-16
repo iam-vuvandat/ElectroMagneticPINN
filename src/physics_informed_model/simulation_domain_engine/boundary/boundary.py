@@ -47,3 +47,5 @@ class Boundary:
         pts_sampled = edge_starts[sampled_edges] + t_params * edge_vectors[sampled_edges]
         return pts_sampled.detach().requires_grad_(True)
 
+
+

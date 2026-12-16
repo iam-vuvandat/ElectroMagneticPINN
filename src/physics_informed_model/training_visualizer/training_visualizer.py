@@ -82,3 +82,5 @@ class TrainingVisualizer:
     def generate_animations(self):
         return generate_animations(self)
 
+
+

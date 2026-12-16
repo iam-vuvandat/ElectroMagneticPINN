@@ -5,3 +5,5 @@ def generate_animations(visualizer_instance):
     if getattr(cfg, 'generate_mp4_video', True):
         visualizer_instance.generate_mp4()
 
+
+

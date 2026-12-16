@@ -14,7 +14,8 @@ def materialize_loss_breakdown(training_manager_instance):
         tensors["interface_Ht"],
         tensors["boundary_loss"],
         tensors["weighted_interface"],
-        tensors["total"]
+        tensors["total"],
+        tensors.get("alm_objective", tensors["total"])
     ]).tolist()
 
     breakdown = {
@@ -24,7 +25,8 @@ def materialize_loss_breakdown(training_manager_instance):
         "interface_Ht": vals[3],
         "boundary_loss": vals[4],
         "weighted_interface": vals[5],
-        "total": vals[6]
+        "total": vals[6],
+        "alm_objective": vals[7]
     }
     training_manager_instance.last_loss_breakdown = breakdown
     return breakdown
@@ -57,9 +59,7 @@ def compute_loss(training_manager_instance, domains_data):
     zero_tensor = (dummy_param * 0.0).sum()
 
     total_pde_tensor = zero_tensor
-    total_az_tensor = zero_tensor
-    total_bn_tensor = zero_tensor
-    total_ht_tensor = zero_tensor
+    total_if_obj_tensor = zero_tensor
     total_bc_tensor = zero_tensor
 
     az_if_sum = zero_tensor.detach()
@@ -72,6 +72,10 @@ def compute_loss(training_manager_instance, domains_data):
     domains_dict = domains_data.get("domains", domains_data)
     shared_dict = domains_data.get("shared_interfaces", {})
     pinn = training_manager_instance.electro_magnetic_pinn
+    t_cfg = getattr(pinn, 'training_config', None)
+    use_alm = bool(getattr(t_cfg, 'enable_alm_interface', False))
+    hard_outer_bc = bool(getattr(t_cfg, 'enable_hard_outer_bc', False))
+
     sim_domain = pinn.simulation_domain_engine_instance
     bg_domain = sim_domain.background_domain
     if_eval = training_manager_instance.interface_evaluator
@@ -135,24 +139,27 @@ def compute_loss(training_manager_instance, domains_data):
                 precomputed_geom = if_eval.precompute_pair_geometry(domain, bg_domain, outer_pts)
                 data["_cached_outer_geom"] = precomputed_geom
 
-            _, val_l, bn_l, ht_l = if_eval._compute_pair_components(
-                key_a=net_key, domain_a=domain, key_b='background', domain_b=bg_domain,
-                pts=outer_pts, precomputed_geom=precomputed_geom
-            )
             w_if = float(getattr(domain.training_config, 'interface_weight', 1.0))
-            w_az = float(getattr(domain.training_config, 'interface_potential_weight', 1.0))
-            w_bn = float(getattr(domain.training_config, 'interface_bn_weight', 1.0))
-            w_ht = float(getattr(domain.training_config, 'interface_ht_weight', 1.0))
-
-            total_az_tensor = total_az_tensor + (w_if * w_az * val_l)
-            total_bn_tensor = total_bn_tensor + (w_if * w_bn * bn_l)
-            total_ht_tensor = total_ht_tensor + (w_if * w_ht * ht_l)
+            if use_alm:
+                w_alm_pair, w_mse_pair, val_l, bn_l, ht_l = if_eval._compute_alm_pair_components(
+                    pair_key=f"outer_{net_key}",
+                    key_a=net_key, domain_a=domain, key_b='background', domain_b=bg_domain,
+                    pts=outer_pts, precomputed_geom=precomputed_geom
+                )
+                total_if_obj_tensor = total_if_obj_tensor + (w_if * w_alm_pair)
+                weighted_if_sum = weighted_if_sum + (w_if * w_mse_pair).detach()
+            else:
+                w_pair, val_l, bn_l, ht_l = if_eval._compute_pair_components(
+                    key_a=net_key, domain_a=domain, key_b='background', domain_b=bg_domain,
+                    pts=outer_pts, precomputed_geom=precomputed_geom
+                )
+                total_if_obj_tensor = total_if_obj_tensor + (w_if * w_pair)
+                weighted_if_sum = weighted_if_sum + (w_if * w_pair).detach()
 
             val_det = val_l.detach()
             az_if_sum = az_if_sum + val_det
             bn_if_sum = bn_if_sum + bn_l.detach()
             ht_if_sum = ht_if_sum + ht_l.detach()
-            weighted_if_sum = weighted_if_sum + (w_if * (w_az * val_l + w_bn * bn_l + w_ht * ht_l)).detach()
 
             if net_key in domain_az_raw_sums:
                 domain_az_raw_sums[net_key] = domain_az_raw_sums[net_key] + 0.5 * val_det
@@ -178,39 +185,35 @@ def compute_loss(training_manager_instance, domains_data):
 
             key_a = pair_data["key_a"]
             key_b = pair_data["key_b"]
-            _, val_l, bn_l, ht_l = if_eval._compute_pair_components(
-                key_a=key_a, domain_a=pair_data["domain_a"],
-                key_b=key_b, domain_b=pair_data["domain_b"],
-                pts=pts, precomputed_geom=precomputed_geom
-            )
             dom_a = pair_data["domain_a"]
             dom_b = pair_data["domain_b"]
             w_if = 0.5 * (
                 float(getattr(dom_a.training_config, 'interface_weight', 1.0))
                 + float(getattr(dom_b.training_config, 'interface_weight', 1.0))
             )
-            w_az = 0.5 * (
-                float(getattr(dom_a.training_config, 'interface_potential_weight', 1.0))
-                + float(getattr(dom_b.training_config, 'interface_potential_weight', 1.0))
-            )
-            w_bn = 0.5 * (
-                float(getattr(dom_a.training_config, 'interface_bn_weight', 1.0))
-                + float(getattr(dom_b.training_config, 'interface_bn_weight', 1.0))
-            )
-            w_ht = 0.5 * (
-                float(getattr(dom_a.training_config, 'interface_ht_weight', 1.0))
-                + float(getattr(dom_b.training_config, 'interface_ht_weight', 1.0))
-            )
 
-            total_az_tensor = total_az_tensor + (w_if * w_az * val_l)
-            total_bn_tensor = total_bn_tensor + (w_if * w_bn * bn_l)
-            total_ht_tensor = total_ht_tensor + (w_if * w_ht * ht_l)
+            if use_alm:
+                w_alm_pair, w_mse_pair, val_l, bn_l, ht_l = if_eval._compute_alm_pair_components(
+                    pair_key=pair_key,
+                    key_a=key_a, domain_a=dom_a,
+                    key_b=key_b, domain_b=dom_b,
+                    pts=pts, precomputed_geom=precomputed_geom
+                )
+                total_if_obj_tensor = total_if_obj_tensor + (w_if * w_alm_pair)
+                weighted_if_sum = weighted_if_sum + (w_if * w_mse_pair).detach()
+            else:
+                w_pair, val_l, bn_l, ht_l = if_eval._compute_pair_components(
+                    key_a=key_a, domain_a=dom_a,
+                    key_b=key_b, domain_b=dom_b,
+                    pts=pts, precomputed_geom=precomputed_geom
+                )
+                total_if_obj_tensor = total_if_obj_tensor + (w_if * w_pair)
+                weighted_if_sum = weighted_if_sum + (w_if * w_pair).detach()
 
             val_det = val_l.detach()
             az_if_sum = az_if_sum + val_det
             bn_if_sum = bn_if_sum + bn_l.detach()
             ht_if_sum = ht_if_sum + ht_l.detach()
-            weighted_if_sum = weighted_if_sum + (w_if * (w_az * val_l + w_bn * bn_l + w_ht * ht_l)).detach()
 
             if key_a in domain_az_raw_sums:
                 domain_az_raw_sums[key_a] = domain_az_raw_sums[key_a] + 0.5 * val_det
@@ -245,19 +248,16 @@ def compute_loss(training_manager_instance, domains_data):
         if total_bc_count > 0:
             sq_err_sum = zero_tensor
             for net_key, sub_pts in cached_bc_groups:
+                if hard_outer_bc and net_key == 'background':
+                    continue
                 Az_bc_pred = model.forward_network(net_key, sub_pts)
                 sq_err_sum = sq_err_sum + torch.sum((Az_bc_pred - pot_val_star) ** 2)
             raw_bc_loss = sq_err_sum / float(total_bc_count)
             w_bc = float(getattr(boundary_obj.training_config, 'boundary_loss_weight', 1.0))
             total_bc_tensor = w_bc * raw_bc_loss
 
-    total_loss = (
-        total_pde_tensor
-        + total_az_tensor
-        + total_bn_tensor
-        + total_ht_tensor
-        + total_bc_tensor
-    )
+    objective_loss = total_pde_tensor + total_if_obj_tensor + total_bc_tensor
+    metric_total = total_pde_tensor.detach() + weighted_if_sum + total_bc_tensor.detach()
 
     training_manager_instance.last_domain_az_tensors = domain_az_raw_sums
     training_manager_instance.last_loss_tensors = {
@@ -267,8 +267,8 @@ def compute_loss(training_manager_instance, domains_data):
         "interface_Ht": ht_if_sum,
         "boundary_loss": total_bc_tensor.detach(),
         "weighted_interface": weighted_if_sum,
-        "total": total_loss.detach()
+        "total": metric_total,
+        "alm_objective": objective_loss.detach()
     }
 
-    return total_loss
-
+    return objective_loss

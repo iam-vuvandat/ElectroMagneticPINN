@@ -8,3 +8,5 @@ def display(self, x_boundaries_tuple=None, y_boundaries_tuple=None, resolution=1
     yb = y_boundaries_tuple if y_boundaries_tuple is not None else self.y_boundaries_tuple
     display_simulation_domain(self, xb, yb, resolution)
 
+
+

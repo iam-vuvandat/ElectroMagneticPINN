@@ -99,3 +99,5 @@ class XPINNArchitecture(nn.Module):
         last_linear = [m for m in net if isinstance(m, nn.Linear)][-1]
         nn.init.constant_(last_linear.bias, target_raw)
 
+
+

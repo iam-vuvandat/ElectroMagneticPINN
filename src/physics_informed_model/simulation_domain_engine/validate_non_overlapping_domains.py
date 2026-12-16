@@ -27,3 +27,5 @@ def validate_non_overlapping_domains(self, candidate_domain=None, check_resoluti
         raise ValueError("Geometry validation failed: overlapping material domains were detected.")
     return True
 
+
+

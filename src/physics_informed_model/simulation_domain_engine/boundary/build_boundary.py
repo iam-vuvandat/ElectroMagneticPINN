@@ -14,3 +14,5 @@ def build_boundary(self):
     self.outline_tensor = torch.tensor(box_outline, dtype=torch.float32)
     return self
 
+
+

@@ -12,3 +12,5 @@ def compute_global_signed_distance_field(domains_list, points_tensor):
         
     return global_signed_distance_field
 
+
+

@@ -18,31 +18,45 @@ def execute_training_process(pinn_instance):
     epochs_warmup = int(total_adam_epochs * warmup_ratio) if getattr(t_cfg, 'enable_linear_warmup_stage', True) else 0
     epochs_adaptation = (total_adam_epochs - epochs_warmup) if getattr(t_cfg, 'enable_nonlinear_adaptation_stage', True) else 0
 
-    if getattr(t_cfg, 'enable_linear_warmup_stage', True) and epochs_warmup > 0:
+    enable_lbfgs = bool(getattr(t_cfg, 'enable_lbfgs_stage', True))
+    alm_outer_iters = int(getattr(t_cfg, 'alm_outer_iterations', 15))
+    fpi_alm_outer_iters = int(getattr(t_cfg, 'fpi_alm_outer_iterations', 5))
+
+    if getattr(t_cfg, 'enable_linear_warmup_stage', True):
         tm.current_fpi_step = 0
-        warmup_lr_begin = getattr(t_cfg, 'adam_learning_rate', 1e-3)
-        warmup_lr_finish = getattr(t_cfg, 'adam_eta_min', 1e-6)
-        print(f"\nStage 1A: Adam linear warm-up ({epochs_warmup} epochs, learning rate: {warmup_lr_begin} to {warmup_lr_finish}).")
-        domains_data = tm.train_adam(
-            epochs=epochs_warmup,
-            domains_data=domains_data,
-            dynamic_resampling=pinn_instance.sampler_config.dynamic_resampling,
-            resample_fn=resample_data_fn,
-            resample_interval=pinn_instance.sampler_config.resample_interval,
-            lr_begin=warmup_lr_begin,
-            lr_finish=warmup_lr_finish
-        )
+        if epochs_warmup > 0:
+            warmup_lr_begin = getattr(t_cfg, 'adam_learning_rate', 1e-3)
+            warmup_lr_finish = getattr(t_cfg, 'adam_eta_min', 1e-6)
+            print(f"\nStage 1A (Adam): Linear warm-up ({epochs_warmup} epochs, learning rate: {warmup_lr_begin} to {warmup_lr_finish}).")
+            domains_data = tm.train_adam(
+                epochs=epochs_warmup,
+                domains_data=domains_data,
+                dynamic_resampling=pinn_instance.sampler_config.dynamic_resampling,
+                resample_fn=resample_data_fn,
+                resample_interval=pinn_instance.sampler_config.resample_interval,
+                lr_begin=warmup_lr_begin,
+                lr_finish=warmup_lr_finish
+            )
+
+        if enable_lbfgs and alm_outer_iters > 0:
+            print(f"\nStage 1A (L-BFGS + ALM): Second-order refinement ({alm_outer_iters} ALM outer iterations).")
+            domains_data = tm.train_lbfgs(
+                outer_iterations=alm_outer_iters,
+                domains_data=domains_data
+            )
 
     enable_fpi_l2 = bool(getattr(t_cfg, 'enable_fpi_l2_evaluation', True))
 
-    if getattr(t_cfg, 'enable_nonlinear_adaptation_stage', True) and epochs_adaptation > 0:
+    if getattr(t_cfg, 'enable_nonlinear_adaptation_stage', True) and (
+        epochs_adaptation > 0 or (enable_lbfgs and fpi_alm_outer_iters > 0)
+    ):
         fpi_iters = int(getattr(t_cfg, 'fpi_outer_iterations', 10))
         initial_alpha_damp = float(getattr(t_cfg, 'fpi_initial_alpha_damping', 1.0))
         alpha_damp = float(getattr(t_cfg, 'fpi_alpha_damping', 0.3))
         fpi_tol = float(getattr(t_cfg, 'fpi_tolerance', 1e-5))
         fpi_net_fit_tol = float(getattr(t_cfg, 'fpi_net_fit_tolerance', 1e-2))
         fpi_metric_mode = str(getattr(t_cfg, 'fpi_convergence_metric', 'mu_r')).lower()
-        epochs_per_fpi = max(1, epochs_adaptation // fpi_iters)
+        epochs_per_fpi = (epochs_adaptation // fpi_iters) if epochs_adaptation > 0 else 0
 
         fpi_lr_begin = getattr(t_cfg, 'fpi_lr_begin', None)
         if fpi_lr_begin is None:
@@ -59,7 +73,10 @@ def execute_training_process(pinn_instance):
             if not tm.fpi_tracker.eval_points:
                 tm.fpi_tracker.initialize()
 
-        print(f"\nStage 1B: Fixed-point iteration outer loop ({fpi_iters} iterations, {epochs_per_fpi} epochs per iteration, learning rate: {fpi_lr_begin} to {fpi_lr_finish}).")
+        print(
+            f"\nStage 1B: Fixed-point iteration outer loop ({fpi_iters} iterations, "
+            f"{epochs_per_fpi} Adam epochs + {fpi_alm_outer_iters if enable_lbfgs else 0} ALM-LBFGS outer steps per iteration)."
+        )
         for f_iter in range(fpi_iters):
             tm.current_fpi_step = f_iter + 1
             current_alpha_damp = initial_alpha_damp if f_iter == 0 else alpha_damp
@@ -106,19 +123,25 @@ def execute_training_process(pinn_instance):
                 )
                 break
 
-            domains_data = tm.train_adam(
-                epochs=epochs_per_fpi,
-                domains_data=domains_data,
-                dynamic_resampling=pinn_instance.sampler_config.dynamic_resampling,
-                resample_fn=resample_data_fn,
-                resample_interval=pinn_instance.sampler_config.resample_interval,
-                lr_begin=fpi_lr_begin,
-                lr_finish=fpi_lr_finish
-            )
+            if epochs_per_fpi > 0:
+                domains_data = tm.train_adam(
+                    epochs=epochs_per_fpi,
+                    domains_data=domains_data,
+                    dynamic_resampling=pinn_instance.sampler_config.dynamic_resampling,
+                    resample_fn=resample_data_fn,
+                    resample_interval=pinn_instance.sampler_config.resample_interval,
+                    lr_begin=fpi_lr_begin,
+                    lr_finish=fpi_lr_finish
+                )
+
+            if enable_lbfgs and fpi_alm_outer_iters > 0:
+                domains_data = tm.train_lbfgs(
+                    outer_iterations=fpi_alm_outer_iters,
+                    domains_data=domains_data
+                )
 
     if enable_fpi_l2 and getattr(tm, 'fpi_tracker', None) is not None:
         tm.fpi_tracker.evaluate_against_bh_reference()
 
     if pinn_instance.visualizer_instance:
         pinn_instance.visualizer_instance.generate_animations()
-

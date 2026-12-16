@@ -47,3 +47,5 @@ def evaluate_reluctivity(self, points_tensor, B_magnitude_tensor=None, is_nonlin
         return nu_tensor.view(-1, 1)
 
     raise ValueError(f"Domain '{self.domain_name}' is missing valid bh_curve_data.")
+
+

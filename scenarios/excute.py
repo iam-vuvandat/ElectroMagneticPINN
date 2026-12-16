@@ -12,12 +12,11 @@ torch.set_float32_matmul_precision("high")
 
 re_train_pinn = True
 
-current_directory = os.path.dirname(os.path.abspath(__file__))
-parent_directory = os.path.abspath(os.path.join(current_directory, ".."))
-pinn_module_path = os.path.join(parent_directory, "src", "physics_informed_model")
+current_directory = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
+pinn_module_path = os.path.join(current_directory, "src", "physics_informed_model")
 
-if parent_directory not in sys.path:
-    sys.path.insert(0, parent_directory)
+if current_directory not in sys.path:
+    sys.path.insert(0, current_directory)
 if pinn_module_path not in sys.path:
     sys.path.insert(0, pinn_module_path)
 
@@ -36,9 +35,9 @@ plt.rcParams.update({
 
 
 def main():
-    output_dir = Path(parent_directory) / "figure_pure_xpinn_simulation"
+    output_dir = Path(current_directory) / "figure_alm_lbfgs_simulation"
     output_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_name = "toymodel1_pure_xpinn"
+    checkpoint_name = "toymodel1_alm_lbfgs"
 
     yoke_outline = [[-0.06, -0.03], [0.06, -0.03], [0.06, 0.0], [-0.06, 0.0]]
     magnet_left_outline = [[-0.05, 0.0], [-0.005, 0.0], [-0.005, 0.018], [-0.05, 0.018]]
@@ -50,23 +49,21 @@ def main():
     magnet_material_name = "NdFe30"
     yoke_material_name = "steel_1008"
 
-    print("[1/4] PURE XPINN MODEL & GEOMETRY SETUP")
+    print("[1/4] ALM + L-BFGS XPINN MODEL & GEOMETRY SETUP")
     pinn_model = ElectroMagneticPINN()
     sim_domain = pinn_model.simulation_domain_engine_instance
 
-    sim_domain.physics_config.scale_L0 = 0.12
-    sim_domain.physics_config.scale_H0 = 960000.0
-    sim_domain.physics_config.scale_nu0 = 795774.715459
+    sim_domain.physics_config.auto_scale = True
+    sim_domain.physics_config.auto_scale_box_factor = 1.5
+    sim_domain.physics_config.auto_scale_field_factor = 1.5
     sim_domain.physics_config.allow_overlapping_domains = False
-    sim_domain.x_boundaries_tuple = (-0.12, 0.12)
-    sim_domain.y_boundaries_tuple = (-0.12, 0.12)
 
     sim_domain.boundary.physics_config.potential_value = 0.0
-    sim_domain.boundary.training_config.number_of_boundary_points = 2000
+    sim_domain.boundary.training_config.number_of_boundary_points = 1000
     sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
-    pinn_model.sampler_config.dynamic_resampling = True
-    pinn_model.sampler_config.resample_interval = 500
+    pinn_model.sampler_config.dynamic_resampling = False
+    pinn_model.sampler_config.resample_interval = 2000
 
     pinn_model.visualization_config.active = True
     pinn_model.visualization_config.display_colab_frames = True
@@ -78,10 +75,27 @@ def main():
 
     pinn_model.training_config.enable_linear_warmup_stage = True
     pinn_model.training_config.enable_nonlinear_adaptation_stage = True
+    pinn_model.training_config.enable_hard_outer_bc = True
 
-    epochs_warmup_target = 15000
-    fpi_iterations = 0
-    epochs_per_fpi = 8000
+    pinn_model.training_config.enable_alm_interface = True
+    pinn_model.training_config.alm_rho_init = 2.0
+    pinn_model.training_config.alm_rho_max = 100.0
+    pinn_model.training_config.alm_rho_growth = 1.5
+    pinn_model.training_config.alm_residual_decay_tol = 0.75
+    pinn_model.training_config.alm_omega = 0.8
+    pinn_model.training_config.alm_adam_update_interval = 1000
+
+    pinn_model.training_config.enable_lbfgs_stage = True
+    pinn_model.training_config.alm_outer_iterations = 20
+    pinn_model.training_config.fpi_alm_outer_iterations = 6
+    pinn_model.training_config.lbfgs_max_iter = 25
+    pinn_model.training_config.lbfgs_history_size = 80
+    pinn_model.training_config.lbfgs_lr = 1.0
+    pinn_model.training_config.lbfgs_log_interval = 1
+
+    epochs_warmup_target = 6000
+    fpi_iterations = 6
+    epochs_per_fpi = 500
 
     pinn_model.training_config.fpi_outer_iterations = fpi_iterations
     pinn_model.training_config.fpi_initial_alpha_damping = 0.5
@@ -95,18 +109,18 @@ def main():
     pinn_model.training_config.number_of_adam_epochs = epochs_warmup_target + (fpi_iterations * epochs_per_fpi)
     pinn_model.training_config.linear_warmup_epochs_ratio = epochs_warmup_target / pinn_model.training_config.number_of_adam_epochs
 
-    pinn_model.training_config.adam_learning_rate = 2e-4
+    pinn_model.training_config.adam_learning_rate = 5e-4
     pinn_model.training_config.adam_eta_min = 5e-5
     pinn_model.training_config.fpi_lr_begin = 5e-5
-    pinn_model.training_config.fpi_lr_finish = 5e-5
-    pinn_model.training_config.target_loss_threshold = 5e-4
-    pinn_model.training_config.grad_clip_max_norm = 0.2
+    pinn_model.training_config.fpi_lr_finish = 1e-5
+    pinn_model.training_config.target_loss_threshold = 1e-5
+    pinn_model.training_config.grad_clip_max_norm = 2.0
     pinn_model.training_config.max_non_finite_streak = 5
-    pinn_model.training_config.adam_log_interval = 100
+    pinn_model.training_config.adam_log_interval = 200
 
-    pinn_model.training_config.pretrain_nu_epochs = 5000
+    pinn_model.training_config.pretrain_nu_epochs = 3000
     pinn_model.training_config.pretrain_nu_lr = 1e-3
-    pinn_model.training_config.fit_nu_epochs = 5000
+    pinn_model.training_config.fit_nu_epochs = 3000
     pinn_model.training_config.fit_nu_lr = 1e-3
 
     iron_yoke = sim_domain.create_material_domain(
@@ -126,21 +140,17 @@ def main():
     iron_yoke.training_config.interface_ht_weight = 1.0
     iron_yoke.training_config.sampling_density_multiplier = 1.0
     iron_yoke.training_config.number_of_interior_points = 3000
-    iron_yoke.training_config.number_of_surface_points = 6000
+    iron_yoke.training_config.number_of_surface_points = 4000
 
     iron_yoke.network_config.hidden_layers = 4
-    iron_yoke.network_config.hidden_neurons = 128
+    iron_yoke.network_config.hidden_neurons = 48
     iron_yoke.network_config.activation_function = nn.Tanh()
-    iron_yoke.network_config.fourier_features = True
-    iron_yoke.network_config.fourier_sigma = 1.0
-    iron_yoke.network_config.fourier_mapping_size = 256
+    iron_yoke.network_config.fourier_features = False
 
-    iron_yoke.nu_network_config.hidden_layers = 4
-    iron_yoke.nu_network_config.hidden_neurons = 64
-    iron_yoke.nu_network_config.activation_function = nn.Tanh()
-    iron_yoke.nu_network_config.fourier_features = True
-    iron_yoke.nu_network_config.fourier_sigma = 0.9
-    iron_yoke.nu_network_config.fourier_mapping_size = 256
+    iron_yoke.nu_network_config.hidden_layers = 3
+    iron_yoke.nu_network_config.hidden_neurons = 48
+    iron_yoke.nu_network_config.activation_function = nn.SiLU()
+    iron_yoke.nu_network_config.fourier_features = False
     iron_yoke.build_domain()
 
     magnet_left = sim_domain.create_material_domain(
@@ -156,14 +166,12 @@ def main():
     magnet_left.training_config.interface_bn_weight = 1.0
     magnet_left.training_config.interface_ht_weight = 1.0
     magnet_left.training_config.sampling_density_multiplier = 1.0
-    magnet_left.training_config.number_of_interior_points = 1000
-    magnet_left.training_config.number_of_surface_points = 4000
+    magnet_left.training_config.number_of_interior_points = 1500
+    magnet_left.training_config.number_of_surface_points = 3000
     magnet_left.network_config.hidden_layers = 4
-    magnet_left.network_config.hidden_neurons = 64
+    magnet_left.network_config.hidden_neurons = 48
     magnet_left.network_config.activation_function = nn.Tanh()
-    magnet_left.network_config.fourier_features = True
-    magnet_left.network_config.fourier_sigma = 1.0
-    magnet_left.network_config.fourier_mapping_size = 256
+    magnet_left.network_config.fourier_features = False
     magnet_left.build_domain()
 
     magnet_right = sim_domain.create_material_domain(
@@ -179,14 +187,12 @@ def main():
     magnet_right.training_config.interface_bn_weight = 1.0
     magnet_right.training_config.interface_ht_weight = 1.0
     magnet_right.training_config.sampling_density_multiplier = 1.0
-    magnet_right.training_config.number_of_interior_points = 1000
-    magnet_right.training_config.number_of_surface_points = 4000
+    magnet_right.training_config.number_of_interior_points = 1500
+    magnet_right.training_config.number_of_surface_points = 3000
     magnet_right.network_config.hidden_layers = 4
-    magnet_right.network_config.hidden_neurons = 64
+    magnet_right.network_config.hidden_neurons = 48
     magnet_right.network_config.activation_function = nn.Tanh()
-    magnet_right.network_config.fourier_features = True
-    magnet_right.network_config.fourier_sigma = 1.0
-    magnet_right.network_config.fourier_mapping_size = 256
+    magnet_right.network_config.fourier_features = False
     magnet_right.build_domain()
 
     bg_domain = sim_domain.build_background_domain(domain_name="background")
@@ -196,15 +202,13 @@ def main():
     bg_domain.training_config.interface_bn_weight = 1.0
     bg_domain.training_config.interface_ht_weight = 1.0
     bg_domain.training_config.sampling_density_multiplier = 1.0
-    bg_domain.training_config.number_of_interior_points = 10000
+    bg_domain.training_config.number_of_interior_points = 8000
     bg_domain.training_config.number_of_surface_points = 0
 
     bg_domain.network_config.hidden_layers = 4
-    bg_domain.network_config.hidden_neurons = 256
+    bg_domain.network_config.hidden_neurons = 64
     bg_domain.network_config.activation_function = nn.Tanh()
-    bg_domain.network_config.fourier_features = True
-    bg_domain.network_config.fourier_sigma = 1.2
-    bg_domain.network_config.fourier_mapping_size = 256
+    bg_domain.network_config.fourier_features = False
 
     pinn_model.update_electromagnetic_pinn()
 
@@ -212,13 +216,13 @@ def main():
     sim_domain.display(resolution=180)
     pinn_model.display_training_points_count()
     pinn_model.visualize_collocation_sampling(
-        save_path=str(output_dir / "collocation_points_pure_xpinn.png"),
+        save_path=str(output_dir / "collocation_points_alm_lbfgs.png"),
         show=True
     )
 
-    print("\n[3/4] EXECUTING PURE XPINN TRAINING / CHECKPOINT LOADING")
+    print("\n[3/4] EXECUTING ALM + L-BFGS TRAINING / CHECKPOINT LOADING")
     if re_train_pinn:
-        print("[*] re_train_pinn = True: Training Pure XPINN model...")
+        print("[*] re_train_pinn = True: Training ALM + L-BFGS XPINN model...")
         pinn_model.execute_training_process()
         print(f"[*] Saving PINN checkpoint: '{checkpoint_name}'...")
         pinn_model.save_checkpoint(checkpoint_name)
@@ -228,19 +232,19 @@ def main():
 
     print("\n[4/4] EVALUATING PERMEABILITY L2 & PLOTTING FIELDS")
     pinn_model.evaluate_permeability_l2_error()
-    save_fig_path = output_dir / "pure_xpinn_fields.png"
+    save_fig_path = output_dir / "alm_lbfgs_fields.png"
     pinn_model.plot_fields(resolution=200, save_path=str(save_fig_path), show=True)
     print(f"[*] Saved field solution plot to: {save_fig_path}")
 
     if "google.colab" in sys.modules:
-        zip_path = Path(parent_directory) / f"{checkpoint_name}_results.zip"
+        zip_path = Path(current_directory) / f"{checkpoint_name}_results.zip"
         checkpoint_path = resolve_checkpoint_filepath(checkpoint_name)
         if not checkpoint_path.exists() and Path(f"{checkpoint_path}.pkl").exists():
             checkpoint_path = Path(f"{checkpoint_path}.pkl")
 
         vis_dir = Path(pinn_model.visualization_config.output_directory)
         if not vis_dir.is_absolute() and not vis_dir.exists():
-            alt_vis_dir = Path(parent_directory) / vis_dir
+            alt_vis_dir = Path(current_directory) / vis_dir
             if alt_vis_dir.exists():
                 vis_dir = alt_vis_dir
 

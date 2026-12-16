@@ -37,6 +37,26 @@ class ElectroMagneticPINN:
             number_of_adam_epochs=2500,
             target_loss_threshold=1e-5,
 
+            enable_alm_interface=True,
+            alm_rho_init=2.0,
+            alm_rho_max=100.0,
+            alm_rho_growth=1.5,
+            alm_residual_decay_tol=0.75,
+            alm_omega=0.8,
+            alm_adam_update_interval=500,
+
+            enable_lbfgs_stage=True,
+            alm_outer_iterations=15,
+            fpi_alm_outer_iterations=5,
+            lbfgs_max_iter=25,
+            lbfgs_history_size=80,
+            lbfgs_lr=1.0,
+            lbfgs_tolerance_grad=1e-7,
+            lbfgs_tolerance_change=1e-9,
+            lbfgs_log_interval=1,
+
+            enable_hard_outer_bc=True,
+
             fpi_outer_iterations=10,
             fpi_initial_alpha_damping=1.0,
             fpi_alpha_damping=0.3,
@@ -187,4 +207,3 @@ class ElectroMagneticPINN:
                 device=getattr(self, 'computation_device', torch.device('cuda'))
             )
         return self.collocation_sampler_instance.get_training_points_count(domains_data=domains_data)
-

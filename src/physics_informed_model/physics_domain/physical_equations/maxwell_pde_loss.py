@@ -69,3 +69,5 @@ class MaxwellPDELoss:
         residual = (dHy_dx_star - dHx_dy_star) - J_z_star
         return residual
 
+
+

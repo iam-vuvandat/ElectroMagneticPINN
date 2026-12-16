@@ -145,3 +145,5 @@ def compute_auto_scale(simulation_domain_instance):
     )
     return simulation_domain_instance
 
+
+

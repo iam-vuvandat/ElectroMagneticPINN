@@ -81,6 +81,11 @@ def save_checkpoint(pinn_instance, filepath=None):
             if tm and getattr(tm, "fpi_tracker", None)
             else None
         ),
+        "interface_alm_state_dict": (
+            pinn_instance.interface_loss_instance.state_dict()
+            if getattr(pinn_instance, "interface_loss_instance", None)
+            else None
+        ),
         "completed_adam_epochs": getattr(tm, "completed_adam_epochs", 0) if tm else 0,
         "global_step": getattr(tm, "global_step", 0) if tm else 0,
         "current_fpi_step": getattr(tm, "current_fpi_step", 0) if tm else 0,
@@ -110,4 +115,6 @@ def save_checkpoint(pinn_instance, filepath=None):
         pickle.dump(checkpoint_data, f)
 
     print(f"Checkpoint successfully saved to: {path}")
+
+
 
