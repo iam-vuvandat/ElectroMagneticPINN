@@ -30,6 +30,9 @@ class ElectroMagneticPINN:
             enable_nonlinear_adaptation_stage=True,
             linear_warmup_epochs_ratio=0.3,
 
+            enable_permeability_homotopy=True,
+            permeability_homotopy_schedule=[50.0, 250.0, 1000.0],
+
             adam_learning_rate=1e-3,
             adam_eta_min=1e-6,
             fpi_lr_begin=3e-4,
@@ -59,11 +62,12 @@ class ElectroMagneticPINN:
             enable_ntk_weight_adaptation=True,
             ntk_update_interval=250,
             ntk_subsample_size=48,
-            ntk_balancing_mode="coupled_interface",
+            ntk_balancing_mode="per_network",
             ntk_ema_beta=0.25,
             ntk_min_weight=0.05,
             ntk_max_weight=500.0,
-            ntk_interface_coupling_floor=1.0,
+            ntk_interface_coupling_floor=2.0,
+            ntk_passive_core_pde_max_weight=1.0,
             ntk_compute_spectrum=True
         )
 

@@ -1,3 +1,4 @@
+import os
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -170,7 +171,14 @@ def plot_ntk_dynamics(pinn_instance, domains_data=None, subsample_size=48, save_
         print(f"NTK dynamics diagnostic plot saved to: {save_path}")
 
     if show:
-        plt.show()
+        try:
+            from IPython.display import Image, display
+            if save_path and os.path.exists(save_path):
+                display(Image(filename=save_path))
+            else:
+                plt.show()
+        except Exception:
+            plt.show()
     else:
         plt.close(fig)
 

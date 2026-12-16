@@ -425,6 +425,19 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     plt.close(fig)
 
     visualizer_instance.frame_paths.append(frame_name)
+
+    ntk_frame_name = None
+    if getattr(vis_cfg, 'save_ntk_frames', True) and tm is not None and getattr(tm, 'ntk_tracker', None) is not None:
+        ntk_frame_name = os.path.join(
+            visualizer_instance.output_directory,
+            f"ntk_frame_{len(visualizer_instance.frame_paths):05d}.png"
+        )
+        visualizer_instance.electro_magnetic_pinn.plot_ntk_dynamics(
+            domains_data=domains_data,
+            save_path=ntk_frame_name,
+            show=False
+        )
+
     model.train()
 
     if getattr(vis_cfg, 'display_colab_frames', False):
@@ -433,6 +446,7 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
             clear_output(wait=True)
             print(f"Live Colab frame saved at step {epoch} (FPI step {fpi_step}): {frame_name}")
             display(Image(filename=frame_name))
+            if ntk_frame_name and os.path.exists(ntk_frame_name):
+                display(Image(filename=ntk_frame_name))
         except Exception:
             pass
-

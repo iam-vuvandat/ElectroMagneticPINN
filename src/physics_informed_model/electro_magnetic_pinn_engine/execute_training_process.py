@@ -1,3 +1,35 @@
+def _apply_permeability_homotopy_step(pinn_instance, domains_data, target_mu_r):
+    sim_domain = pinn_instance.simulation_domain_engine_instance
+    model = pinn_instance.pinn_architecture_instance
+    domains_dict = domains_data.get("domains", domains_data)
+
+    changed = False
+    for dom in sim_domain.domains_list:
+        if getattr(dom, "domain_name", "") == "background":
+            continue
+        if bool(getattr(dom.physics_config, "is_nonlinear", False)):
+            old_mu = float(getattr(dom.physics_config, "relative_permeability", 1000.0))
+            if abs(old_mu - float(target_mu_r)) > 1e-6:
+                dom.physics_config.relative_permeability = float(target_mu_r)
+                changed = True
+
+    if not changed:
+        return
+
+    for _, data in domains_dict.items():
+        data.pop("_cached_interior_phys", None)
+
+    if model is not None and hasattr(model, "nu_networks") and len(model.nu_networks) > 0:
+        for dom in sim_domain.domains_list:
+            if getattr(dom, "domain_name", "") == "background":
+                continue
+            if bool(getattr(dom.physics_config, "is_nonlinear", False)):
+                net_key = f"domain_{dom.domain_id}"
+                if net_key in model.nu_networks:
+                    model._initialize_nu_network_constant(dom, net_key)
+                    model.nu_networks[net_key].to(pinn_instance.computation_device)
+
+
 def execute_training_process(pinn_instance):
     if pinn_instance.pinn_architecture_instance is None:
         pinn_instance._build_system()
@@ -11,7 +43,6 @@ def execute_training_process(pinn_instance):
 
     pre_ep = getattr(t_cfg, 'pretrain_nu_epochs', 300)
     pre_lr = getattr(t_cfg, 'pretrain_nu_lr', 1e-2)
-    tm.pretrain_nu_networks(domains_data, epochs=pre_ep, lr=pre_lr)
 
     total_adam_epochs = t_cfg.number_of_adam_epochs
     warmup_ratio = float(getattr(t_cfg, 'linear_warmup_epochs_ratio', 0.3))
@@ -22,16 +53,52 @@ def execute_training_process(pinn_instance):
         tm.current_fpi_step = 0
         warmup_lr_begin = getattr(t_cfg, 'adam_learning_rate', 1e-3)
         warmup_lr_finish = getattr(t_cfg, 'adam_eta_min', 1e-6)
-        print(f"\nStage 1A: Adam linear warm-up ({epochs_warmup} epochs, learning rate: {warmup_lr_begin} to {warmup_lr_finish}).")
-        domains_data = tm.train_adam(
-            epochs=epochs_warmup,
-            domains_data=domains_data,
-            dynamic_resampling=pinn_instance.sampler_config.dynamic_resampling,
-            resample_fn=resample_data_fn,
-            resample_interval=pinn_instance.sampler_config.resample_interval,
-            lr_begin=warmup_lr_begin,
-            lr_finish=warmup_lr_finish
-        )
+
+        homotopy_enabled = bool(getattr(t_cfg, 'enable_permeability_homotopy', True))
+        homotopy_schedule = list(getattr(t_cfg, 'permeability_homotopy_schedule', [50.0, 250.0, 1000.0]))
+
+        if homotopy_enabled and len(homotopy_schedule) > 1:
+            n_stages = len(homotopy_schedule)
+            stage_epochs = max(1, epochs_warmup // n_stages)
+            print(f"
+Stage 1A: Adam linear warm-up with permeability homotopy {homotopy_schedule} ({epochs_warmup} total epochs).")
+            for s_idx, mu_stage in enumerate(homotopy_schedule):
+                cur_epochs = stage_epochs if s_idx < n_stages - 1 else (epochs_warmup - stage_epochs * (n_stages - 1))
+                if cur_epochs <= 0:
+                    continue
+                _apply_permeability_homotopy_step(pinn_instance, domains_data, mu_stage)
+                if s_idx == 0:
+                    tm.pretrain_nu_networks(domains_data, epochs=pre_ep, lr=pre_lr)
+                else:
+                    tm.pretrain_nu_networks(domains_data, epochs=max(200, pre_ep // 4), lr=pre_lr)
+                stage_lr_begin = warmup_lr_begin * ((warmup_lr_finish / max(warmup_lr_begin, 1e-12)) ** (s_idx / float(n_stages)))
+                stage_lr_finish = warmup_lr_begin * ((warmup_lr_finish / max(warmup_lr_begin, 1e-12)) ** ((s_idx + 1) / float(n_stages)))
+                print(f"
+Warm-up Homotopy Stage {s_idx + 1}/{n_stages}: mu_r = {mu_stage} ({cur_epochs} epochs, lr: {stage_lr_begin:.2e} to {stage_lr_finish:.2e}).")
+                domains_data = tm.train_adam(
+                    epochs=cur_epochs,
+                    domains_data=domains_data,
+                    dynamic_resampling=pinn_instance.sampler_config.dynamic_resampling,
+                    resample_fn=resample_data_fn,
+                    resample_interval=pinn_instance.sampler_config.resample_interval,
+                    lr_begin=stage_lr_begin,
+                    lr_finish=stage_lr_finish
+                )
+        else:
+            tm.pretrain_nu_networks(domains_data, epochs=pre_ep, lr=pre_lr)
+            print(f"
+Stage 1A: Adam linear warm-up ({epochs_warmup} epochs, learning rate: {warmup_lr_begin} to {warmup_lr_finish}).")
+            domains_data = tm.train_adam(
+                epochs=epochs_warmup,
+                domains_data=domains_data,
+                dynamic_resampling=pinn_instance.sampler_config.dynamic_resampling,
+                resample_fn=resample_data_fn,
+                resample_interval=pinn_instance.sampler_config.resample_interval,
+                lr_begin=warmup_lr_begin,
+                lr_finish=warmup_lr_finish
+            )
+    else:
+        tm.pretrain_nu_networks(domains_data, epochs=pre_ep, lr=pre_lr)
 
     enable_fpi_l2 = bool(getattr(t_cfg, 'enable_fpi_l2_evaluation', True))
 
@@ -59,11 +126,13 @@ def execute_training_process(pinn_instance):
             if not tm.fpi_tracker.eval_points:
                 tm.fpi_tracker.initialize()
 
-        print(f"\nStage 1B: Fixed-point iteration outer loop ({fpi_iters} iterations, {epochs_per_fpi} epochs per iteration, learning rate: {fpi_lr_begin} to {fpi_lr_finish}).")
+        print(f"
+Stage 1B: Fixed-point iteration outer loop ({fpi_iters} iterations, {epochs_per_fpi} epochs per iteration, learning rate: {fpi_lr_begin} to {fpi_lr_finish}).")
         for f_iter in range(fpi_iters):
             tm.current_fpi_step = f_iter + 1
             current_alpha_damp = initial_alpha_damp if f_iter == 0 else alpha_damp
-            print(f"\nFixed-point iteration {f_iter + 1} of {fpi_iters} (damping factor = {current_alpha_damp}).")
+            print(f"
+Fixed-point iteration {f_iter + 1} of {fpi_iters} (damping factor = {current_alpha_damp}).")
 
             if enable_fpi_l2 and getattr(tm, 'fpi_tracker', None) is not None:
                 tm.fpi_tracker.snapshot_before_fpi_step()
@@ -121,4 +190,3 @@ def execute_training_process(pinn_instance):
 
     if pinn_instance.visualizer_instance:
         pinn_instance.visualizer_instance.generate_animations()
-

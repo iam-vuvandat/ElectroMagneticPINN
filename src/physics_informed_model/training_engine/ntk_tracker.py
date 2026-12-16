@@ -8,6 +8,7 @@ class EmpiricalNTKTracker:
         self.weights = {}
         self.last_traces = {}
         self.last_domain_if_traces = {}
+        self.last_per_net_if_traces = {}
         self.last_spectrum = {}
         self.last_gram_snapshot = {}
         self.history = {
@@ -92,6 +93,23 @@ class EmpiricalNTKTracker:
         for nk in per_net:
             per_net[nk] *= inv_n
         return per_net
+
+    @staticmethod
+    def _is_passive_high_mu_domain(domain):
+        if domain is None or getattr(domain, "domain_name", "") == "background":
+            return False
+        mu_r = float(getattr(domain.physics_config, "relative_permeability", 1.0))
+        is_nl = bool(getattr(domain.physics_config, "is_nonlinear", False))
+        cur = getattr(domain.physics_config, "current", 0.0)
+        has_cur = callable(cur) or abs(float(cur)) > 1e-12
+        coercive = getattr(domain.physics_config, "coercive", [0.0, 0.0])
+        if callable(coercive):
+            has_hc = True
+        elif isinstance(coercive, (list, tuple)) and len(coercive) >= 2:
+            has_hc = (float(coercive[0]) ** 2 + float(coercive[1]) ** 2) > 1e-12
+        else:
+            has_hc = False
+        return (is_nl or mu_r > 10.0) and (not has_cur) and (not has_hc)
 
     def _collect_residual_groups(self, domains_data, n_sub):
         model = self.pinn.pinn_architecture_instance
@@ -196,6 +214,7 @@ class EmpiricalNTKTracker:
 
             traces = {}
             domain_if_traces = {nk: 0.0 for nk in param_slices.keys()}
+            per_net_if_traces = {}
 
             for nk, (domain, res_pde) in pde_residuals.items():
                 _, _, net_params = param_slices[nk]
@@ -205,10 +224,12 @@ class EmpiricalNTKTracker:
             for if_name, res_if in interface_residuals.items():
                 if res_if is not None and res_if.numel() > 0:
                     per_net = self._per_network_grad_norm_sq(res_if, param_slices)
+                    per_net_if_traces[if_name] = per_net
                     traces[if_name] = sum(per_net.values())
                     for nk, val in per_net.items():
                         domain_if_traces[nk] += val
                 else:
+                    per_net_if_traces[if_name] = {nk: 0.0 for nk in param_slices.keys()}
                     traces[if_name] = 0.0
 
             if bc_res is not None and bc_res.numel() > 0:
@@ -290,6 +311,7 @@ class EmpiricalNTKTracker:
 
         self.last_traces = traces
         self.last_domain_if_traces = domain_if_traces
+        self.last_per_net_if_traces = per_net_if_traces
         if spectrum_info:
             self.last_spectrum = spectrum_info
 
@@ -301,11 +323,12 @@ class EmpiricalNTKTracker:
     def update_weights(self, domains_data, step=0):
         t_cfg = getattr(self.pinn, "training_config", None)
         n_sub = int(getattr(t_cfg, "ntk_subsample_size", 48))
-        mode = str(getattr(t_cfg, "ntk_balancing_mode", "coupled_interface")).lower()
+        mode = str(getattr(t_cfg, "ntk_balancing_mode", "per_network")).lower()
         ema_beta = float(getattr(t_cfg, "ntk_ema_beta", 0.25))
         w_min = float(getattr(t_cfg, "ntk_min_weight", 0.05))
         w_max = float(getattr(t_cfg, "ntk_max_weight", 500.0))
-        coupling_floor = float(getattr(t_cfg, "ntk_interface_coupling_floor", 1.0))
+        coupling_floor = float(getattr(t_cfg, "ntk_interface_coupling_floor", 2.0))
+        passive_pde_cap = float(getattr(t_cfg, "ntk_passive_core_pde_max_weight", 1.0))
         compute_spec = bool(getattr(t_cfg, "ntk_compute_spectrum", True))
 
         traces, domain_if_traces, spectrum_info = self.evaluate_ntk_traces(
@@ -315,33 +338,66 @@ class EmpiricalNTKTracker:
             save_gram_snapshot=compute_spec
         )
 
-        positive_traces = [v for v in traces.values() if v > 1e-14]
-        if not positive_traces:
+        model = self.pinn.pinn_architecture_instance
+        domain_map = getattr(model, "domain_map", {}) if model is not None else {}
+
+        active_traces = []
+        for k, v in traces.items():
+            if v <= 1e-14:
+                continue
+            if k.startswith("pde:"):
+                nk = k.split(":", 1)[1]
+                if self._is_passive_high_mu_domain(domain_map.get(nk)):
+                    continue
+            active_traces.append(v)
+
+        if not active_traces:
+            active_traces = [v for v in traces.values() if v > 1e-14]
+        if not active_traces:
             return self.weights
 
-        ref_trace = sum(positive_traces) / float(len(positive_traces))
+        ref_trace = sum(active_traces) / float(len(active_traces))
         raw_targets = {}
-        for k, tr_val in traces.items():
-            if tr_val > 1e-14:
-                raw_w = ref_trace / tr_val
-                raw_targets[k] = max(w_min, min(w_max, raw_w))
-            else:
-                raw_targets[k] = self.weights.get(k, 1.0)
 
-        if mode == "coupled_interface":
-            w_if_mean = (
-                raw_targets.get("interface_Az", 1.0)
-                + raw_targets.get("interface_Bn", 1.0)
-                + raw_targets.get("interface_Ht", 1.0)
-            ) / 3.0
-            for k in list(raw_targets.keys()):
-                if k.startswith("pde:"):
-                    nk = k.split(":", 1)[1]
-                    tr_pde_dom = traces.get(k, 0.0)
+        for k, tr_val in traces.items():
+            if k.startswith("pde:"):
+                nk = k.split(":", 1)[1]
+                dom = domain_map.get(nk)
+                if self._is_passive_high_mu_domain(dom):
                     tr_if_dom = domain_if_traces.get(nk, 0.0)
-                    if tr_pde_dom > 1e-14 and tr_if_dom > 1e-14:
-                        max_allowed_pde_w = (w_if_mean * tr_if_dom) / (coupling_floor * tr_pde_dom)
-                        raw_targets[k] = max(w_min, min(raw_targets[k], max_allowed_pde_w))
+                    if tr_val > 1e-14 and tr_if_dom > 1e-14:
+                        ratio_w = tr_if_dom / (coupling_floor * tr_val)
+                        raw_targets[k] = max(w_min, min(passive_pde_cap, ratio_w))
+                    else:
+                        raw_targets[k] = min(passive_pde_cap, 1.0)
+                else:
+                    if tr_val > 1e-14:
+                        raw_targets[k] = max(w_min, min(w_max, ref_trace / tr_val))
+                    else:
+                        raw_targets[k] = self.weights.get(k, 1.0)
+            else:
+                if tr_val > 1e-14:
+                    raw_targets[k] = max(w_min, min(w_max, ref_trace / tr_val))
+                else:
+                    raw_targets[k] = self.weights.get(k, 1.0)
+
+        if mode in ("per_network", "coupled_interface"):
+            passive_keys = [
+                nk for nk, dom in domain_map.items()
+                if self._is_passive_high_mu_domain(dom)
+            ]
+            for if_name in ("interface_Az", "interface_Bn", "interface_Ht"):
+                per_net_map = self.last_per_net_if_traces.get(if_name, {})
+                for nk in passive_keys:
+                    tr_pde_core = traces.get(f"pde:{nk}", 0.0)
+                    tr_if_core = per_net_map.get(nk, 0.0)
+                    w_pde_core = raw_targets.get(f"pde:{nk}", 1.0)
+                    if tr_pde_core > 1e-14 and tr_if_core > 1e-14:
+                        req_if_w = (coupling_floor * w_pde_core * tr_pde_core) / tr_if_core
+                        raw_targets[if_name] = max(
+                            raw_targets.get(if_name, 1.0),
+                            min(w_max, req_if_w)
+                        )
 
         for k, target_w in raw_targets.items():
             if k not in self.weights:
@@ -382,6 +438,7 @@ class EmpiricalNTKTracker:
             "weights": dict(self.weights),
             "last_traces": dict(self.last_traces),
             "last_domain_if_traces": dict(self.last_domain_if_traces),
+            "last_per_net_if_traces": {k: dict(v) for k, v in self.last_per_net_if_traces.items()},
             "last_spectrum": dict(self.last_spectrum),
             "last_gram_snapshot": dict(self.last_gram_snapshot),
             "history": {
@@ -398,6 +455,7 @@ class EmpiricalNTKTracker:
         self.weights = dict(state.get("weights", {}))
         self.last_traces = dict(state.get("last_traces", {}))
         self.last_domain_if_traces = dict(state.get("last_domain_if_traces", {}))
+        self.last_per_net_if_traces = {k: dict(v) for k, v in state.get("last_per_net_if_traces", {}).items()}
         self.last_spectrum = dict(state.get("last_spectrum", {}))
         self.last_gram_snapshot = dict(state.get("last_gram_snapshot", {}))
         hist = state.get("history", {})
