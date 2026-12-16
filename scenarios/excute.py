@@ -13,10 +13,15 @@ torch.set_float32_matmul_precision("high")
 re_train_pinn = True
 
 current_directory = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
-pinn_module_path = os.path.join(current_directory, "src", "physics_informed_model")
+parent_directory = (
+    current_directory
+    if os.path.isdir(os.path.join(current_directory, "src"))
+    else os.path.abspath(os.path.join(current_directory, ".."))
+)
+pinn_module_path = os.path.join(parent_directory, "src", "physics_informed_model")
 
-if current_directory not in sys.path:
-    sys.path.insert(0, current_directory)
+if parent_directory not in sys.path:
+    sys.path.insert(0, parent_directory)
 if pinn_module_path not in sys.path:
     sys.path.insert(0, pinn_module_path)
 
@@ -35,7 +40,7 @@ plt.rcParams.update({
 
 
 def main():
-    output_dir = Path(current_directory) / "figure_alm_lbfgs_simulation"
+    output_dir = Path(parent_directory) / "figure_alm_lbfgs_simulation"
     output_dir.mkdir(parents=True, exist_ok=True)
     checkpoint_name = "toymodel1_alm_lbfgs"
 
@@ -237,14 +242,14 @@ def main():
     print(f"[*] Saved field solution plot to: {save_fig_path}")
 
     if "google.colab" in sys.modules:
-        zip_path = Path(current_directory) / f"{checkpoint_name}_results.zip"
+        zip_path = Path(parent_directory) / f"{checkpoint_name}_results.zip"
         checkpoint_path = resolve_checkpoint_filepath(checkpoint_name)
         if not checkpoint_path.exists() and Path(f"{checkpoint_path}.pkl").exists():
             checkpoint_path = Path(f"{checkpoint_path}.pkl")
 
         vis_dir = Path(pinn_model.visualization_config.output_directory)
         if not vis_dir.is_absolute() and not vis_dir.exists():
-            alt_vis_dir = Path(current_directory) / vis_dir
+            alt_vis_dir = Path(parent_directory) / vis_dir
             if alt_vis_dir.exists():
                 vis_dir = alt_vis_dir
 
