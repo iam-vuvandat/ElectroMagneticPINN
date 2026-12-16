@@ -54,12 +54,14 @@ def main():
     pinn_model = ElectroMagneticPINN()
     sim_domain = pinn_model.simulation_domain_engine_instance
 
-    sim_domain.physics_config.scale_L0 = 0.12
-    sim_domain.physics_config.scale_H0 = 960000.0
-    sim_domain.physics_config.scale_nu0 = 795774.715459
+    sim_domain.physics_config.auto_scale = True
+    sim_domain.physics_config.auto_scale_per_domain = True
+    sim_domain.physics_config.auto_scale_box_factor = 1.5
+    sim_domain.physics_config.auto_scale_field_factor = 1.5
+    sim_domain.physics_config.auto_scale_length = True
+    sim_domain.physics_config.auto_scale_length_anisotropic = True
+    sim_domain.physics_config.interface_scaling_mode = "geometric_mean"
     sim_domain.physics_config.allow_overlapping_domains = False
-    sim_domain.x_boundaries_tuple = (-0.12, 0.12)
-    sim_domain.y_boundaries_tuple = (-0.12, 0.12)
 
     sim_domain.boundary.physics_config.potential_value = 0.0
     sim_domain.boundary.training_config.number_of_boundary_points = 2000
@@ -80,8 +82,8 @@ def main():
     pinn_model.training_config.enable_nonlinear_adaptation_stage = True
 
     epochs_warmup_target = 15000
-    fpi_iterations = 0
-    epochs_per_fpi = 8000
+    fpi_iterations = 6
+    epochs_per_fpi = 2500
 
     pinn_model.training_config.fpi_outer_iterations = fpi_iterations
     pinn_model.training_config.fpi_initial_alpha_damping = 0.5
@@ -100,9 +102,15 @@ def main():
     pinn_model.training_config.fpi_lr_begin = 5e-5
     pinn_model.training_config.fpi_lr_finish = 5e-5
     pinn_model.training_config.target_loss_threshold = 5e-4
-    pinn_model.training_config.grad_clip_max_norm = 0.2
+    pinn_model.training_config.grad_clip_max_norm = 2.0
     pinn_model.training_config.max_non_finite_streak = 5
     pinn_model.training_config.adam_log_interval = 100
+
+    pinn_model.training_config.enable_subnetwork_lr_balancing = True
+    pinn_model.training_config.subnetwork_lr_ema_beta = 0.1
+    pinn_model.training_config.subnetwork_lr_balance_power = 0.5
+    pinn_model.training_config.subnetwork_lr_min_scale = 0.1
+    pinn_model.training_config.subnetwork_lr_max_scale = 10.0
 
     pinn_model.training_config.pretrain_nu_epochs = 5000
     pinn_model.training_config.pretrain_nu_lr = 1e-3
@@ -119,7 +127,7 @@ def main():
     iron_yoke.physics_config.current = 0.0
     iron_yoke.physics_config.is_nonlinear = True
 
-    iron_yoke.training_config.pde_weight = 50.0
+    iron_yoke.training_config.pde_weight = 1.0
     iron_yoke.training_config.interface_weight = 1.0
     iron_yoke.training_config.interface_potential_weight = 1.0
     iron_yoke.training_config.interface_bn_weight = 1.0
