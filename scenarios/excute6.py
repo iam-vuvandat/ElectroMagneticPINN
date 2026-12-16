@@ -136,7 +136,7 @@ def main():
     pinn_model.training_config.fpi_lr_begin = 2.5e-5
     pinn_model.training_config.fpi_lr_finish = 1e-5
     pinn_model.training_config.target_loss_threshold = 1e-6
-    pinn_model.training_config.grad_clip_max_norm = 5.0
+    pinn_model.training_config.grad_clip_max_norm = 10000.0
     pinn_model.training_config.max_non_finite_streak = 5
     pinn_model.training_config.adam_log_interval = 100
 
@@ -232,7 +232,7 @@ def main():
         coil_dom.network_config.hidden_layers = 3
         coil_dom.network_config.hidden_neurons = 32
         coil_dom.network_config.activation_function = nn.Tanh()
-        coil_dom.network_config.fourier_features = True
+        coil_dom.network_config.fourier_features = False
         coil_dom.network_config.fourier_sigma = 0.25
         coil_dom.network_config.fourier_mapping_size = 32
         coil_dom.build_domain()
