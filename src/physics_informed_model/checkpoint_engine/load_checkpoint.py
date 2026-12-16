@@ -52,7 +52,9 @@ def _copy_namespace(src_ns, dst_ns):
 
 def _infer_network_config_from_state_dict(state_dict, prefix, net_key):
     b_key = f"B_matrix_{net_key}" if prefix == "networks" else f"B_matrix_nu_{net_key}"
+    c_key = f"coord_center_{net_key}" if prefix == "networks" else f"coord_center_nu_{net_key}"
     has_fourier = b_key in state_dict
+    has_local_scale = c_key in state_dict
     mapping_size = int(state_dict[b_key].shape[0]) if has_fourier else 32
 
     weight_indices = []
@@ -75,6 +77,8 @@ def _infer_network_config_from_state_dict(state_dict, prefix, net_key):
         fourier_features=has_fourier,
         fourier_sigma=1.0,
         fourier_mapping_size=mapping_size,
+        auto_scale_length=has_local_scale,
+        auto_scale_length_anisotropic=None
     )
 
 
@@ -97,6 +101,7 @@ def _restore_domains_from_specs(sim, domains_specs):
         _copy_namespace(spec.get("training_config"), dom.training_config)
         _copy_namespace(spec.get("network_config"), dom.network_config)
         _copy_namespace(spec.get("nu_network_config"), dom.nu_network_config)
+        dom.clear_scale_cache()
         dom.build_domain()
         sim.add_material_domain(dom)
         if spec.get("domain_id") is not None:
@@ -114,6 +119,7 @@ def _restore_domains_from_specs(sim, domains_specs):
         )
         if bg_spec.get("physics_config") is not None:
             _copy_namespace(bg_spec.get("physics_config"), bg_dom.physics_config)
+        bg_dom.clear_scale_cache()
         if bg_spec.get("domain_id") is not None:
             bg_dom.domain_id = int(bg_spec["domain_id"])
     else:
@@ -273,4 +279,3 @@ def load_checkpoint(pinn_instance, filepath=None):
 
     print(f"Checkpoint successfully loaded from: {path}")
     return pinn_instance
-

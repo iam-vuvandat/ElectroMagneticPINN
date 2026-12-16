@@ -53,7 +53,13 @@ class ElectroMagneticPINN:
 
             grad_clip_max_norm=1.0,
             max_non_finite_streak=5,
-            adam_log_interval=100
+            adam_log_interval=100,
+
+            enable_subnetwork_lr_balancing=True,
+            subnetwork_lr_ema_beta=0.1,
+            subnetwork_lr_balance_power=0.5,
+            subnetwork_lr_min_scale=0.1,
+            subnetwork_lr_max_scale=10.0
         )
 
         self.visualization_config = SimpleNamespace(
@@ -187,4 +193,3 @@ class ElectroMagneticPINN:
                 device=getattr(self, 'computation_device', torch.device('cuda'))
             )
         return self.collocation_sampler_instance.get_training_points_count(domains_data=domains_data)
-

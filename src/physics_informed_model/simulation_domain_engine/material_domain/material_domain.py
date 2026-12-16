@@ -1,9 +1,11 @@
 from typing import Tuple, Union, List, Optional, Any
 from types import SimpleNamespace
+from functools import cached_property
 import torch
 import torch.nn as nn
 
 from simulation_domain_engine.material_domain.polygon_signed_distance_field import compute_polygon_signed_distance_field
+from simulation_domain_engine.global_physical_properties_evaluation import VACUUM_RELUCTIVITY
 from simulation_domain_engine.material_domain import assign_material as _assign_material_module
 from simulation_domain_engine.material_domain import assign_coercive_direction as _assign_coercive_direction_module
 from simulation_domain_engine.material_domain import build_domain as _build_domain_module
@@ -32,7 +34,10 @@ class MaterialDomain:
             coercive=[0.0, 0.0],
             current=0.0,
             bh_curve_data=None,
-            is_nonlinear=False
+            is_nonlinear=False,
+            scale_L0=None,
+            scale_H0=None,
+            scale_nu0=None
         )
 
         self.training_config = SimpleNamespace(
@@ -52,7 +57,9 @@ class MaterialDomain:
             activation_function=nn.SiLU(),
             fourier_features=True,
             fourier_sigma=1.2,
-            fourier_mapping_size=128
+            fourier_mapping_size=128,
+            auto_scale_length=None,
+            auto_scale_length_anisotropic=None
         )
 
         self.nu_network_config = SimpleNamespace(
@@ -61,7 +68,9 @@ class MaterialDomain:
             activation_function=nn.SiLU(),
             fourier_features=False,
             fourier_sigma=1.0,
-            fourier_mapping_size=32
+            fourier_mapping_size=32,
+            auto_scale_length=None,
+            auto_scale_length_anisotropic=None
         )
 
         self.outline_tensor: Optional[torch.Tensor] = None
@@ -76,6 +85,45 @@ class MaterialDomain:
         self.precomputed_edge_lens: Optional[torch.Tensor] = None
         self.precomputed_unit_tangents: Optional[torch.Tensor] = None
         self.precomputed_unit_normals: Optional[torch.Tensor] = None
+
+    @property
+    def L0(self) -> float:
+        val = getattr(self.physics_config, "scale_L0", None)
+        if val is not None:
+            return float(val)
+        if self.simulation_domain is not None:
+            return float(self.simulation_domain.L0)
+        return 0.1
+
+    @property
+    def H0(self) -> float:
+        val = getattr(self.physics_config, "scale_H0", None)
+        if val is not None:
+            return float(val)
+        if self.simulation_domain is not None:
+            return float(self.simulation_domain.H0)
+        return 800000.0
+
+    @property
+    def nu0(self) -> float:
+        val = getattr(self.physics_config, "scale_nu0", None)
+        if val is not None:
+            return float(val)
+        if self.simulation_domain is not None:
+            return float(self.simulation_domain.nu0)
+        return VACUUM_RELUCTIVITY
+
+    @cached_property
+    def A0(self) -> float:
+        return (self.H0 * self.L0) / self.nu0
+
+    @cached_property
+    def B0(self) -> float:
+        return self.H0 / self.nu0
+
+    def clear_scale_cache(self) -> None:
+        self.__dict__.pop("A0", None)
+        self.__dict__.pop("B0", None)
 
     def add_hole(self, hole: Union["MaterialDomain", list]) -> "MaterialDomain":
         if hasattr(hole, "geometry_config"):
@@ -140,4 +188,3 @@ class MaterialDomain:
 
     def evaluate_current_density(self, points_tensor: torch.Tensor) -> torch.Tensor:
         return _evaluate_current_density_module.evaluate_current_density(self, points_tensor)
-

@@ -26,7 +26,11 @@ class MaxwellPDELoss:
             return self.electro_magnetic_pinn.simulation_domain_engine_instance.nu0
         return self._nu0
 
-    def compute_linear_pde_residual(self, xy, A_z_star, nu_phys, J_z, H_cx, H_cy, nu_star_net=None):
+    def compute_linear_pde_residual(self, xy, A_z_star, nu_phys, J_z, H_cx, H_cy, nu_star_net=None, domain=None):
+        l_scale = domain.L0 if domain is not None else self.L0
+        h_scale = domain.H0 if domain is not None else self.H0
+        nu_scale = domain.nu0 if domain is not None else self.nu0
+
         grad_Az = torch.autograd.grad(
             outputs=A_z_star,
             inputs=xy,
@@ -34,16 +38,16 @@ class MaxwellPDELoss:
             create_graph=True
         )[0]
 
-        Bx_star = grad_Az[:, 1:2] * self.L0
-        By_star = -grad_Az[:, 0:1] * self.L0
+        Bx_star = grad_Az[:, 1:2] * l_scale
+        By_star = -grad_Az[:, 0:1] * l_scale
 
         if nu_star_net is not None:
             nu_star = nu_star_net
         else:
-            nu_star = nu_phys / self.nu0
+            nu_star = nu_phys / nu_scale
 
-        H_cx_star = H_cx / self.H0
-        H_cy_star = H_cy / self.H0
+        H_cx_star = H_cx / h_scale
+        H_cy_star = H_cy / h_scale
 
         Hx_star = nu_star * Bx_star - H_cx_star
         Hy_star = nu_star * By_star - H_cy_star
@@ -62,10 +66,9 @@ class MaxwellPDELoss:
             create_graph=True
         )[0]
 
-        dHy_dx_star = grad_Hy[:, 0:1] * self.L0
-        dHx_dy_star = grad_Hx[:, 1:2] * self.L0
+        dHy_dx_star = grad_Hy[:, 0:1] * l_scale
+        dHx_dy_star = grad_Hx[:, 1:2] * l_scale
 
-        J_z_star = (J_z * self.L0) / self.H0
+        J_z_star = (J_z * l_scale) / h_scale
         residual = (dHy_dx_star - dHx_dy_star) - J_z_star
         return residual
-

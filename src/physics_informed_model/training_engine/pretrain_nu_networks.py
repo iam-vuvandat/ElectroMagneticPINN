@@ -13,9 +13,9 @@ def pretrain_nu_networks(training_manager_instance, domains_data, epochs=None, l
     epochs = epochs if epochs is not None else getattr(t_cfg, 'pretrain_nu_epochs', 300)
     lr = lr if lr is not None else getattr(t_cfg, 'pretrain_nu_lr', 1e-2)
 
-    print(f"\nPre-training auxiliary reluctivity network to initial constant reluctivity ({epochs} epochs, learning rate = {lr}).")
+    print(f"
+Pre-training auxiliary reluctivity network to initial constant reluctivity ({epochs} epochs, learning rate = {lr}).")
     device = next(model.parameters()).device
-    sim_domain = pinn.simulation_domain_engine_instance
 
     nu_params = []
     for net in model.nu_networks.values():
@@ -35,7 +35,7 @@ def pretrain_nu_networks(training_manager_instance, domains_data, epochs=None, l
                 pts = data["interior_points"].to(device).detach()
                 if pts.shape[0] > 0:
                     nu_target_phys = domain.evaluate_reluctivity(pts, is_nonlinear=False).to(device)
-                    nu_target_star = nu_target_phys / sim_domain.nu0
+                    nu_target_star = nu_target_phys / domain.nu0
                     targets.append((net_key, pts, nu_target_star.detach()))
 
     if not targets:
@@ -52,4 +52,3 @@ def pretrain_nu_networks(training_manager_instance, domains_data, epochs=None, l
 
         loss_pre.backward()
         opt_nu.step()
-

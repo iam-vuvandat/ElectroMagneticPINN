@@ -30,9 +30,10 @@ def evaluate_fields(pinn_instance, points_tensor, return_numpy=False):
                 create_graph=False
             )[0]
 
-            A_z_phys[mask_flat] = (Az_star * pinn_instance.A0).detach()
-            B_x_phys[mask_flat] = (grad_star[:, 1:2] * pinn_instance.A0).detach()
-            B_y_phys[mask_flat] = (-grad_star[:, 0:1] * pinn_instance.A0).detach()
+            a0_dom = domain.A0
+            A_z_phys[mask_flat] = (Az_star * a0_dom).detach()
+            B_x_phys[mask_flat] = (grad_star[:, 1:2] * a0_dom).detach()
+            B_y_phys[mask_flat] = (-grad_star[:, 0:1] * a0_dom).detach()
 
     if return_numpy:
         return (

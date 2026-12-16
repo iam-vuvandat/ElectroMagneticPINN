@@ -58,15 +58,16 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
                 outputs=Az_sub_star, inputs=sub_pts,
                 grad_outputs=torch.ones_like(Az_sub_star), create_graph=True
             )[0]
-            Az_sub_phys = Az_sub_star * sim_domain.A0
-            Bx_sub_phys = grad_sub_star[:, 1:2] * sim_domain.A0
-            By_sub_phys = -grad_sub_star[:, 0:1] * sim_domain.A0
+            a0_dom = domain.A0
+            Az_sub_phys = Az_sub_star * a0_dom
+            Bx_sub_phys = grad_sub_star[:, 1:2] * a0_dom
+            By_sub_phys = -grad_sub_star[:, 0:1] * a0_dom
 
             nu_star_net = None
             if getattr(domain.physics_config, 'is_nonlinear', False):
                 if hasattr(model, 'nu_networks') and net_key in model.nu_networks:
                     nu_star_net = model.forward_nu_network(net_key, sub_pts)
-                    nu_dom = (nu_star_net * sim_domain.nu0).detach()
+                    nu_dom = (nu_star_net * domain.nu0).detach()
                 else:
                     B_mag_sub = torch.sqrt(Bx_sub_phys**2 + By_sub_phys**2 + 1e-12)
                     nu_dom = domain.evaluate_reluctivity(sub_pts, B_magnitude_tensor=B_mag_sub, is_nonlinear=True).to(computation_device)
@@ -78,7 +79,7 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
             jz_dom = domain.evaluate_current_density(sub_pts).to(computation_device)
 
             res_pde = pde_evaluator.compute_linear_pde_residual(
-                sub_pts, Az_sub_star, nu_dom, jz_dom, hx_dom, hy_dom, nu_star_net=nu_star_net
+                sub_pts, Az_sub_star, nu_dom, jz_dom, hx_dom, hy_dom, nu_star_net=nu_star_net, domain=domain
             )
 
             A_z_phys[mask_flat] = Az_sub_phys.detach()
@@ -150,7 +151,7 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     if bc_pts is not None and bc_pts.shape[0] > 0:
         bc_pts_dev = bc_pts.to(computation_device)
         bc_coords_np = bc_pts.cpu().detach().numpy()
-        pot_val_star = float(getattr(boundary_obj.physics_config, 'potential_value', 0.0)) / max(sim_domain.A0, 1e-12)
+        pot_val_phys = float(getattr(boundary_obj.physics_config, 'potential_value', 0.0))
         bc_phys_props = sim_domain.evaluate_global_physical_properties(bc_pts_dev)
         bc_mat_id = bc_phys_props["material_classification"].view(-1)
 
@@ -161,9 +162,10 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
             mask = (bc_mat_id == float(d_id))
             if mask.any():
                 sub_pts = bc_pts_dev[mask]
+                pot_val_star_dom = pot_val_phys / max(domain.A0, 1e-12)
                 with torch.no_grad():
                     Az_bc_pred = model.forward_network(net_key, sub_pts)
-                    sq_err = (Az_bc_pred - pot_val_star) ** 2
+                    sq_err = (Az_bc_pred - pot_val_star_dom) ** 2
                 err_bc_list.append(sq_err.cpu().view(-1).numpy())
         if err_bc_list:
             err_bc_all = np.concatenate(err_bc_list)
@@ -316,9 +318,9 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
         ax_target.set_aspect('equal')
 
     plot_scatter_loss_map(axs[1, 0], bc_coords_np, err_bc_all, r"Boundary loss map", r"$(A_{z}^* - A_{z,\mathrm{bc}}^*)^2$")
-    plot_scatter_loss_map(axs[1, 1], if_coords_all, err_az_all, r"$A_z$ interface loss map", r"$(A_{z,a}^* - A_{z,b}^*)^2$")
-    plot_scatter_loss_map(axs[1, 2], if_coords_all, err_bn_all, r"$B_n$ interface loss map", r"$w_c (B_{n,a}^* - B_{n,b}^*)^2$")
-    plot_scatter_loss_map(axs[1, 3], if_coords_all, err_ht_all, r"$H_t$ interface loss map", r"$w_c (\Delta H_t^*)^2$")
+    plot_scatter_loss_map(axs[1, 1], if_coords_all, err_az_all, r"$A_z$ interface loss map", r"$(\Delta A_{z} / A_{0,ab})^2$")
+    plot_scatter_loss_map(axs[1, 2], if_coords_all, err_bn_all, r"$B_n$ interface loss map", r"$w_c (\Delta B_{n} / B_{0,ab})^2$")
+    plot_scatter_loss_map(axs[1, 3], if_coords_all, err_ht_all, r"$H_t$ interface loss map", r"$w_c (\Delta H_{t} / H_{0,ab})^2$")
 
     mur_min = vis_cfg.mur_vmin if vis_cfg.mur_vmin is not None else 0.0
     mur_max = vis_cfg.mur_vmax if vis_cfg.mur_vmax is not None else 3000.0
@@ -435,4 +437,3 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
             display(Image(filename=frame_name))
         except Exception:
             pass
-

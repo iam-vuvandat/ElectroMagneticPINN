@@ -22,8 +22,17 @@ class TrainingManager:
 
         model = self.electro_magnetic_pinn.pinn_architecture_instance
 
+        param_groups = []
+        for net_key, sub_net in model.networks.items():
+            param_groups.append({
+                "params": list(sub_net.parameters()),
+                "lr": self.base_learning_rate_adam,
+                "initial_lr": self.base_learning_rate_adam,
+                "net_key": net_key
+            })
+
         self.optimizer_adam = optim.Adam(
-            model.networks.parameters(),
+            param_groups,
             lr=self.base_learning_rate_adam,
             fused=True
         )
@@ -39,6 +48,7 @@ class TrainingManager:
         self.last_domain_az_tensors = {}
         self.last_domain_az_breakdown = {}
         self.last_nu_fit_metrics = {}
+        self.last_subnetwork_lr_scales = {}
         self.completed_adam_epochs = 0
         self.global_step = 0
         self.current_fpi_step = 0
@@ -98,4 +108,3 @@ class TrainingManager:
             lr_begin=lr_begin,
             lr_finish=lr_finish
         )
-

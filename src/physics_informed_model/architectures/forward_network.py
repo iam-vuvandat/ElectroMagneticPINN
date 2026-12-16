@@ -9,12 +9,16 @@ def forward_network(self, network_key, xy):
     if actual_key not in self.networks:
         raise ValueError(f"Sub-network '{network_key}' was not found in XPINNArchitecture.")
 
-    sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
-    xy_normalized = xy / sim_domain.L0
     target_domain = self.domain_map.get(actual_key)
-
     if target_domain is None:
         raise ValueError(f"Domain corresponding to network key '{actual_key}' was not found.")
+
+    center_buf = getattr(self, f'coord_center_{actual_key}', None)
+    scale_buf = getattr(self, f'coord_scale_{actual_key}', None)
+    if center_buf is not None and scale_buf is not None:
+        xy_normalized = (xy - center_buf) / scale_buf
+    else:
+        xy_normalized = xy / target_domain.L0
 
     config = target_domain.network_config
 
@@ -36,9 +40,17 @@ def forward_nu_network(self, network_key, xy):
     if actual_key not in self.nu_networks:
         return None
 
-    sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
-    xy_normalized = xy / sim_domain.L0
     target_domain = self.domain_map.get(actual_key)
+    sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
+    l_ref = target_domain.L0 if target_domain is not None else sim_domain.L0
+
+    center_nu_buf = getattr(self, f'coord_center_nu_{actual_key}', None)
+    scale_nu_buf = getattr(self, f'coord_scale_nu_{actual_key}', None)
+    if center_nu_buf is not None and scale_nu_buf is not None:
+        xy_normalized = (xy - center_nu_buf) / scale_nu_buf
+    else:
+        xy_normalized = xy / l_ref
+
     nu_config = getattr(target_domain, 'nu_network_config', None) if target_domain else None
 
     if nu_config and getattr(nu_config, 'fourier_features', False):
@@ -54,4 +66,3 @@ def forward_nu_network(self, network_key, xy):
     raw_nu = self.nu_networks[actual_key](x_input)
     nu_star = torch.nn.functional.softplus(raw_nu) + 1e-6
     return nu_star
-

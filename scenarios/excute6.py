@@ -88,8 +88,12 @@ def main():
     sim_domain = pinn_model.simulation_domain_engine_instance
 
     sim_domain.physics_config.auto_scale = True
+    sim_domain.physics_config.auto_scale_per_domain = True
     sim_domain.physics_config.auto_scale_box_factor = 1.5
     sim_domain.physics_config.auto_scale_field_factor = 1.5
+    sim_domain.physics_config.auto_scale_length = True
+    sim_domain.physics_config.auto_scale_length_anisotropic = True
+    sim_domain.physics_config.interface_scaling_mode = "geometric_mean"
     sim_domain.physics_config.allow_overlapping_domains = False
 
     sim_domain.boundary.physics_config.potential_value = 0.0
@@ -137,6 +141,12 @@ def main():
     pinn_model.training_config.grad_clip_max_norm = 5.0
     pinn_model.training_config.max_non_finite_streak = 5
     pinn_model.training_config.adam_log_interval = 100
+
+    pinn_model.training_config.enable_subnetwork_lr_balancing = True
+    pinn_model.training_config.subnetwork_lr_ema_beta = 0.1
+    pinn_model.training_config.subnetwork_lr_balance_power = 0.5
+    pinn_model.training_config.subnetwork_lr_min_scale = 0.1
+    pinn_model.training_config.subnetwork_lr_max_scale = 10.0
 
     pinn_model.training_config.pretrain_nu_epochs = 6000
     pinn_model.training_config.pretrain_nu_lr = 5e-4

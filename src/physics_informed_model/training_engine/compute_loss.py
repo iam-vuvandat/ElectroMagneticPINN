@@ -114,7 +114,7 @@ def compute_loss(training_manager_instance, domains_data):
                 nu_phys, hx, hy, jz = cached_phys
 
             res_pde = pde_eval.compute_linear_pde_residual(
-                xy=pts, A_z_star=A_z_star, nu_phys=nu_phys, J_z=jz, H_cx=hx, H_cy=hy, nu_star_net=nu_star_net
+                xy=pts, A_z_star=A_z_star, nu_phys=nu_phys, J_z=jz, H_cx=hx, H_cy=hy, nu_star_net=nu_star_net, domain=domain
             )
 
             loss_pde_domain = torch.mean(res_pde ** 2)
@@ -221,7 +221,7 @@ def compute_loss(training_manager_instance, domains_data):
     bc_pts = domains_data.get("boundary_points")
 
     if boundary_obj is not None and bc_pts is not None and bc_pts.shape[0] > 0:
-        pot_val_star = float(getattr(boundary_obj.physics_config, 'potential_value', 0.0)) / max(sim_domain.A0, 1e-12)
+        pot_val_phys = float(getattr(boundary_obj.physics_config, 'potential_value', 0.0))
         cached_bc_groups = domains_data.get("_cached_bc_groups")
         if cached_bc_groups is None:
             bc_pts_dev = bc_pts.to(device)
@@ -236,7 +236,8 @@ def compute_loss(training_manager_instance, domains_data):
                     mask = (mat_id == float(d_id))
                     if mask.any():
                         sub_pts = bc_pts_dev[mask].detach()
-                        cached_bc_groups.append((net_key, sub_pts))
+                        pot_val_star_dom = pot_val_phys / max(domain.A0, 1e-12)
+                        cached_bc_groups.append((net_key, sub_pts, pot_val_star_dom))
                         total_bc_count += sub_pts.shape[0]
             domains_data["_cached_bc_groups"] = (cached_bc_groups, total_bc_count)
         else:
@@ -244,9 +245,9 @@ def compute_loss(training_manager_instance, domains_data):
 
         if total_bc_count > 0:
             sq_err_sum = zero_tensor
-            for net_key, sub_pts in cached_bc_groups:
+            for net_key, sub_pts, pot_val_star_dom in cached_bc_groups:
                 Az_bc_pred = model.forward_network(net_key, sub_pts)
-                sq_err_sum = sq_err_sum + torch.sum((Az_bc_pred - pot_val_star) ** 2)
+                sq_err_sum = sq_err_sum + torch.sum((Az_bc_pred - pot_val_star_dom) ** 2)
             raw_bc_loss = sq_err_sum / float(total_bc_count)
             w_bc = float(getattr(boundary_obj.training_config, 'boundary_loss_weight', 1.0))
             total_bc_tensor = w_bc * raw_bc_loss
@@ -271,4 +272,3 @@ def compute_loss(training_manager_instance, domains_data):
     }
 
     return total_loss
-

@@ -1,4 +1,5 @@
 import torch
+from simulation_domain_engine.global_physical_properties_evaluation import VACUUM_RELUCTIVITY
 from training_engine.resolve_domain_net_key import resolve_domain_net_key
 
 
@@ -9,6 +10,7 @@ class FPIConvergenceTracker:
         self.eps = float(eps)
         self.eval_points = {}
         self.domain_names = {}
+        self.domain_objs = {}
         self.prev_nu_star = {}
         self.prev_mu_r = {}
         self.history = {}
@@ -22,6 +24,7 @@ class FPIConvergenceTracker:
 
         self.eval_points.clear()
         self.domain_names.clear()
+        self.domain_objs.clear()
         self.prev_nu_star.clear()
         self.prev_mu_r.clear()
         self.history.clear()
@@ -39,6 +42,7 @@ class FPIConvergenceTracker:
                 ).to(device).detach()
                 self.eval_points[net_key] = pts
                 self.domain_names[net_key] = getattr(domain, "domain_name", net_key)
+                self.domain_objs[net_key] = domain
                 self.history[net_key] = {
                     "fpi_rel_l2_mu": [],
                     "fpi_rel_l2_nu": [],
@@ -60,10 +64,13 @@ class FPIConvergenceTracker:
             self.initialize()
 
         model = self.pinn.pinn_architecture_instance
+        domain_map = getattr(model, "domain_map", {})
         model.eval()
         for net_key, pts in self.eval_points.items():
+            dom = self.domain_objs.get(net_key) or domain_map.get(net_key)
+            nu_scale = dom.nu0 if dom is not None else VACUUM_RELUCTIVITY
             nu_star = model.forward_nu_network(net_key, pts)
-            mu_r = 1.0 / torch.clamp(nu_star, min=1e-6)
+            mu_r = VACUUM_RELUCTIVITY / torch.clamp(nu_star * nu_scale, min=1e-6)
             self.prev_nu_star[net_key] = nu_star.detach().clone()
             self.prev_mu_r[net_key] = mu_r.detach().clone()
         model.train()
@@ -74,6 +81,7 @@ class FPIConvergenceTracker:
             return 0.0, 0.0, {}
 
         model = self.pinn.pinn_architecture_instance
+        domain_map = getattr(model, "domain_map", {})
         model.eval()
 
         per_domain_metrics = {}
@@ -81,8 +89,10 @@ class FPIConvergenceTracker:
         global_max_fpi_nu = 0.0
 
         for net_key, pts in self.eval_points.items():
+            dom = self.domain_objs.get(net_key) or domain_map.get(net_key)
+            nu_scale = dom.nu0 if dom is not None else VACUUM_RELUCTIVITY
             nu_curr = model.forward_nu_network(net_key, pts)
-            mu_curr = 1.0 / torch.clamp(nu_curr, min=1e-6)
+            mu_curr = VACUUM_RELUCTIVITY / torch.clamp(nu_curr * nu_scale, min=1e-6)
 
             nu_prev = self.prev_nu_star[net_key]
             mu_prev = self.prev_mu_r[net_key]
@@ -162,19 +172,19 @@ class FPIConvergenceTracker:
                 grad_outputs=torch.ones_like(Az_star),
                 create_graph=False
             )[0]
-            Bx_star = grad_Az[:, 1:2] * sim_domain.L0
-            By_star = -grad_Az[:, 0:1] * sim_domain.L0
-            B_mag_phys = torch.sqrt(Bx_star**2 + By_star**2 + 1e-12) * sim_domain.B0
+            Bx_star = grad_Az[:, 1:2] * domain.L0
+            By_star = -grad_Az[:, 0:1] * domain.L0
+            B_mag_phys = torch.sqrt(Bx_star**2 + By_star**2 + 1e-12) * domain.B0
 
             with torch.no_grad():
                 nu_ref_phys = domain.evaluate_reluctivity(
                     pts_grad, B_magnitude_tensor=B_mag_phys, is_nonlinear=True
                 )
-                nu_ref_star = torch.clamp(nu_ref_phys / sim_domain.nu0, min=1e-6)
-                mu_ref = 1.0 / nu_ref_star
+                nu_ref_star = torch.clamp(nu_ref_phys / domain.nu0, min=1e-6)
+                mu_ref = VACUUM_RELUCTIVITY / torch.clamp(nu_ref_phys, min=1e-6)
 
                 nu_pred_star = torch.clamp(model.forward_nu_network(net_key, pts), min=1e-6)
-                mu_pred = 1.0 / nu_pred_star
+                mu_pred = VACUUM_RELUCTIVITY / torch.clamp(nu_pred_star * domain.nu0, min=1e-6)
 
                 rel_l2_nu = self.relative_l2(nu_pred_star, nu_ref_star, self.eps)
                 rel_l2_mu = self.relative_l2(mu_pred, mu_ref, self.eps)
@@ -224,6 +234,7 @@ class FPIConvergenceTracker:
         if not state:
             return
         model = self.pinn.pinn_architecture_instance
+        sim_domain = self.pinn.simulation_domain_engine_instance
         device = next(model.parameters()).device if model is not None else torch.device("cpu")
         self.points_per_domain = int(state.get("points_per_domain", self.points_per_domain))
         self.eps = float(state.get("eps", self.eps))
@@ -231,6 +242,12 @@ class FPIConvergenceTracker:
             k: v.to(device) for k, v in state.get("eval_points", {}).items()
         }
         self.domain_names = dict(state.get("domain_names", {}))
+        self.domain_objs = {}
+        if sim_domain is not None:
+            for dom in sim_domain.domains_list:
+                nk = resolve_domain_net_key(dom, model)
+                if nk in self.eval_points:
+                    self.domain_objs[nk] = dom
         self.prev_nu_star = {
             k: v.to(device) for k, v in state.get("prev_nu_star", {}).items()
         }
@@ -241,4 +258,3 @@ class FPIConvergenceTracker:
             k: {mk: list(mv) for mk, mv in v.items()}
             for k, v in state.get("history", {}).items()
         }
-

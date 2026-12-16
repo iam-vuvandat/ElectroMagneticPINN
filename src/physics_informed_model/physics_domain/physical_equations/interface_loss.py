@@ -1,3 +1,4 @@
+import math
 import torch
 
 
@@ -88,14 +89,16 @@ class InterfaceLoss:
             _, _, _, _, corner_w_b = self._compute_normals_and_tangents_from_outline(domain_b, pts)
             corner_w = torch.minimum(corner_w, corner_w_b)
 
+        h0_a = domain_a.H0
         hx_a, hy_a = domain_a.evaluate_magnetization_vector(pts)
-        hx_a_star = (hx_a / self.H0).detach()
-        hy_a_star = (hy_a / self.H0).detach()
+        hx_a_star = (hx_a / h0_a).detach()
+        hy_a_star = (hy_a / h0_a).detach()
 
-        if domain_b is not None and getattr(domain_b, 'domain_name', '') != 'background':
+        if domain_b is not None:
+            h0_b = domain_b.H0
             hx_b, hy_b = domain_b.evaluate_magnetization_vector(pts)
-            hx_b_star = (hx_b / self.H0).detach()
-            hy_b_star = (hy_b / self.H0).detach()
+            hx_b_star = (hx_b / h0_b).detach()
+            hy_b_star = (hy_b / h0_b).detach()
         else:
             hx_b_star = torch.zeros_like(hx_a_star)
             hy_b_star = torch.zeros_like(hy_a_star)
@@ -115,10 +118,27 @@ class InterfaceLoss:
                 domain_a, domain_b, pts
             )
 
+        l0_a, h0_a, nu0_a, b0_a, a0_a = domain_a.L0, domain_a.H0, domain_a.nu0, domain_a.B0, domain_a.A0
+        if domain_b is not None:
+            l0_b, h0_b, nu0_b, b0_b, a0_b = domain_b.L0, domain_b.H0, domain_b.nu0, domain_b.B0, domain_b.A0
+        else:
+            l0_b, h0_b, nu0_b, b0_b, a0_b = self.L0, self.H0, self.nu0, self.H0 / self.nu0, (self.H0 * self.L0) / self.nu0
+
+        a0_ref = max(math.sqrt(a0_a * a0_b), 1e-18)
+        b0_ref = max(math.sqrt(b0_a * b0_b), 1e-18)
+        h0_ref = max(math.sqrt(h0_a * h0_b), 1e-18)
+
+        scale_az_a = a0_a / a0_ref
+        scale_az_b = a0_b / a0_ref
+        scale_bn_a = b0_a / b0_ref
+        scale_bn_b = b0_b / b0_ref
+        scale_ht_a = h0_a / h0_ref
+        scale_ht_b = h0_b / h0_ref
+
         Az_a = model.forward_network(key_a, pts)
         Az_b = model.forward_network(key_b, pts)
 
-        err_val = (Az_a - Az_b) ** 2
+        err_val = (scale_az_a * Az_a - scale_az_b * Az_b) ** 2
 
         grad_a = torch.autograd.grad(
             outputs=Az_a,
@@ -134,27 +154,27 @@ class InterfaceLoss:
             create_graph=True
         )[0]
 
-        Bx_a_star = grad_a[:, 1:2] * self.L0
-        By_a_star = -grad_a[:, 0:1] * self.L0
-        Bx_b_star = grad_b[:, 1:2] * self.L0
-        By_b_star = -grad_b[:, 0:1] * self.L0
+        Bx_a_star = grad_a[:, 1:2] * l0_a
+        By_a_star = -grad_a[:, 0:1] * l0_a
+        Bx_b_star = grad_b[:, 1:2] * l0_b
+        By_b_star = -grad_b[:, 0:1] * l0_b
 
         Bn_a_star = Bx_a_star * nx + By_a_star * ny
         Bn_b_star = Bx_b_star * nx + By_b_star * ny
-        err_Bn = corner_w * ((Bn_a_star - Bn_b_star) ** 2)
+        err_Bn = corner_w * ((scale_bn_a * Bn_a_star - scale_bn_b * Bn_b_star) ** 2)
 
         if hasattr(model, 'nu_networks') and key_a in model.nu_networks:
             nu_a_star = model.forward_nu_network(key_a, pts)
         else:
-            B_mag_a_phys = torch.sqrt(Bx_a_star**2 + By_a_star**2 + 1e-12) * (self.H0 / self.nu0)
-            nu_a_star = domain_a.evaluate_reluctivity(pts, B_magnitude_tensor=B_mag_a_phys, is_nonlinear=None) / self.nu0
+            B_mag_a_phys = torch.sqrt(Bx_a_star**2 + By_a_star**2 + 1e-12) * b0_a
+            nu_a_star = domain_a.evaluate_reluctivity(pts, B_magnitude_tensor=B_mag_a_phys, is_nonlinear=None) / nu0_a
 
         if domain_b is not None and getattr(domain_b, 'domain_name', '') != 'background':
             if hasattr(model, 'nu_networks') and key_b in model.nu_networks:
                 nu_b_star = model.forward_nu_network(key_b, pts)
             else:
-                B_mag_b_phys = torch.sqrt(Bx_b_star**2 + By_b_star**2 + 1e-12) * (self.H0 / self.nu0)
-                nu_b_star = domain_b.evaluate_reluctivity(pts, B_magnitude_tensor=B_mag_b_phys, is_nonlinear=None) / self.nu0
+                B_mag_b_phys = torch.sqrt(Bx_b_star**2 + By_b_star**2 + 1e-12) * b0_b
+                nu_b_star = domain_b.evaluate_reluctivity(pts, B_magnitude_tensor=B_mag_b_phys, is_nonlinear=None) / nu0_b
         else:
             nu_b_star = torch.ones_like(nu_a_star)
 
@@ -166,7 +186,7 @@ class InterfaceLoss:
         Ht_a_star = Hx_a_star * tx + Hy_a_star * ty
         Ht_b_star = Hx_b_star * tx + Hy_b_star * ty
 
-        err_Ht = corner_w * ((Ht_a_star - Ht_b_star) ** 2)
+        err_Ht = corner_w * ((scale_ht_a * Ht_a_star - scale_ht_b * Ht_b_star) ** 2)
 
         return err_val, err_Bn, err_Ht
 
@@ -203,4 +223,3 @@ class InterfaceLoss:
 
         weighted_interface = w_az * loss_val + w_bn * loss_Bn + w_ht * loss_Ht
         return weighted_interface, loss_val, loss_Bn, loss_Ht
-

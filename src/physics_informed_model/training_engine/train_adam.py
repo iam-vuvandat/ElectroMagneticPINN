@@ -1,6 +1,6 @@
+import math
 import time
 import torch
-import torch.optim as optim
 
 
 def _compute_subnetwork_grad_norm(parameters):
@@ -49,16 +49,21 @@ def train_adam(
         getattr(training_manager_instance, 'target_loss_threshold', None)
     )
 
-    for param_group in training_manager_instance.optimizer_adam.param_groups:
-        param_group['initial_lr'] = base_lr
-        param_group['lr'] = base_lr
+    enable_lr_bal = bool(getattr(t_cfg, 'enable_subnetwork_lr_balancing', True))
+    lr_ema_beta = float(getattr(t_cfg, 'subnetwork_lr_ema_beta', 0.1))
+    lr_bal_power = float(getattr(t_cfg, 'subnetwork_lr_balance_power', 0.5))
+    lr_min_scale = float(getattr(t_cfg, 'subnetwork_lr_min_scale', 0.1))
+    lr_max_scale = float(getattr(t_cfg, 'subnetwork_lr_max_scale', 10.0))
+
+    group_by_net_key = {}
+    for pg in training_manager_instance.optimizer_adam.param_groups:
+        pg['initial_lr'] = base_lr
+        pg['lr'] = base_lr
+        nk = pg.get('net_key')
+        if nk is not None:
+            group_by_net_key[nk] = pg
 
     total_iters = max(int(epochs), 1)
-    scheduler_adam = optim.lr_scheduler.CosineAnnealingLR(
-        training_manager_instance.optimizer_adam,
-        T_max=total_iters,
-        eta_min=eta_min
-    )
 
     domain_map = getattr(model, 'domain_map', {})
     net_labels = {}
@@ -66,6 +71,8 @@ def train_adam(
         dom = domain_map.get(nk)
         net_labels[nk] = getattr(dom, 'domain_name', nk) if dom is not None else nk
 
+    ema_grad_norms = {}
+    current_lr_scales = {nk: 1.0 for nk in model.networks.keys()}
     window_raw_grad_max = {nk: 0.0 for nk in model.networks.keys()}
     window_clip_hits = {nk: 0 for nk in model.networks.keys()}
     window_steps = 0
@@ -100,6 +107,7 @@ def train_adam(
         loss.backward()
 
         window_steps += 1
+        step_raw_norms = {}
         for nk, sub_net in model.networks.items():
             if max_clip_norm > 0.0:
                 raw_norm = float(torch.nn.utils.clip_grad_norm_(sub_net.parameters(), max_norm=max_clip_norm).item())
@@ -107,11 +115,44 @@ def train_adam(
                     window_clip_hits[nk] += 1
             else:
                 raw_norm = _compute_subnetwork_grad_norm(sub_net.parameters())
+            step_raw_norms[nk] = raw_norm
             if raw_norm > window_raw_grad_max[nk]:
                 window_raw_grad_max[nk] = raw_norm
 
+        progress = min(max(float(epoch) / float(total_iters), 0.0), 1.0)
+        scheduled_lr = eta_min + 0.5 * (base_lr - eta_min) * (1.0 + math.cos(math.pi * progress))
+
+        if enable_lr_bal and len(group_by_net_key) > 1:
+            for nk, r_norm in step_raw_norms.items():
+                if math.isfinite(r_norm) and r_norm > 1e-14:
+                    if nk not in ema_grad_norms:
+                        ema_grad_norms[nk] = r_norm
+                    else:
+                        ema_grad_norms[nk] = (1.0 - lr_ema_beta) * ema_grad_norms[nk] + lr_ema_beta * r_norm
+
+            valid_emas = [v for v in ema_grad_norms.values() if v > 1e-14]
+            if valid_emas:
+                g_ref = math.exp(sum(math.log(max(v, 1e-12)) for v in valid_emas) / float(len(valid_emas)))
+            else:
+                g_ref = 1.0
+
+            for nk, pg in group_by_net_key.items():
+                g_val = ema_grad_norms.get(nk, g_ref)
+                if g_val > 1e-14:
+                    scale_m = (g_ref / g_val) ** lr_bal_power
+                    scale_m = max(lr_min_scale, min(lr_max_scale, scale_m))
+                else:
+                    scale_m = 1.0
+                pg['lr'] = scheduled_lr * scale_m
+                current_lr_scales[nk] = scale_m
+        else:
+            for pg in training_manager_instance.optimizer_adam.param_groups:
+                pg['lr'] = scheduled_lr
+            for nk in current_lr_scales:
+                current_lr_scales[nk] = 1.0
+
+        training_manager_instance.last_subnetwork_lr_scales = dict(current_lr_scales)
         training_manager_instance.optimizer_adam.step()
-        scheduler_adam.step()
 
         epoch_elapsed = time.perf_counter() - epoch_start_time
         training_manager_instance.completed_adam_epochs = epoch + 1
@@ -152,7 +193,6 @@ def train_adam(
                 bd = training_manager_instance.get_loss_breakdown()
                 current_loss_value = bd["total"]
             bc_val = bd.get('boundary_loss', 0.0)
-            current_lr = training_manager_instance.optimizer_adam.param_groups[0]['lr']
             az_dom_bd = training_manager_instance.get_domain_az_breakdown()
             az_dom_str = ", ".join(f"{k}={v:.2e}" for k, v in az_dom_bd.items())
             denom_steps = max(window_steps, 1)
@@ -160,12 +200,16 @@ def train_adam(
                 f"{net_labels[nk]}={window_raw_grad_max[nk]:.2e}({100.0 * window_clip_hits[nk] / denom_steps:.0f}%)"
                 for nk in model.networks.keys()
             )
+            lr_scale_part = ""
+            if enable_lr_bal and len(group_by_net_key) > 1:
+                lr_s_str = ", ".join(f"{net_labels[nk]}={current_lr_scales[nk]:.2f}x" for nk in model.networks.keys())
+                lr_scale_part = f" | lr_scales[{lr_s_str}]"
             print(
-                f"Adam epoch {epoch + 1:05d} | lr = {current_lr:.2e} | total = {current_loss_value:.4e} | "
+                f"Adam epoch {epoch + 1:05d} | lr = {scheduled_lr:.2e} | total = {current_loss_value:.4e} | "
                 f"pde = {bd.get('pde_loss', 0.0):.3e} | "
                 f"interface(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e} | "
                 f"boundary = {bc_val:.2e} | Az_domains[{az_dom_str}] | "
-                f"grad_raw_max[{grad_str}] | time = {epoch_elapsed * 1000.0:.2f} ms"
+                f"grad_raw_max[{grad_str}]{lr_scale_part} | time = {epoch_elapsed * 1000.0:.2f} ms"
             )
             for nk in model.networks.keys():
                 window_raw_grad_max[nk] = 0.0

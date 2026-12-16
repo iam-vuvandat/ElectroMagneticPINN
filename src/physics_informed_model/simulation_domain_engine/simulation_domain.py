@@ -35,9 +35,13 @@ class SimulationDomain:
 
         self.physics_config = SimpleNamespace(
             auto_scale=False,
+            auto_scale_per_domain=False,
             auto_scale_box_factor=1.5,
             auto_scale_field_factor=1.5,
             auto_scale_corner_factor=1.25,
+            auto_scale_length=False,
+            auto_scale_length_anisotropic=True,
+            interface_scaling_mode="geometric_mean",
             scale_L0=0.1,
             scale_H0=800000.0,
             scale_nu0=VACUUM_RELUCTIVITY,
@@ -75,6 +79,9 @@ class SimulationDomain:
     def clear_scale_cache(self) -> None:
         self.__dict__.pop('A0', None)
         self.__dict__.pop('B0', None)
+        for dom in getattr(self, 'domains_list', []):
+            if hasattr(dom, 'clear_scale_cache'):
+                dom.clear_scale_cache()
 
     def apply_auto_scale(self) -> "SimulationDomain":
         return compute_auto_scale(self)
@@ -166,4 +173,3 @@ class SimulationDomain:
             y_boundaries_tuple=y_boundaries_tuple,
             resolution=resolution
         )
-
