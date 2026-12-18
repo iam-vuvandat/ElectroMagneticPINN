@@ -53,8 +53,8 @@ def main():
 
     outer_side = 0.020
     inner_side = 0.012
-    wire_width = 0.0012
-    wire_height = 0.0024
+    wire_width = 0.0030
+    wire_height = 0.0080
     air_clearance = 0.001
 
     half_inner = 0.5 * inner_side
@@ -166,9 +166,9 @@ def main():
     iron_core.network_config.hidden_layers = 4
     iron_core.network_config.hidden_neurons = 64
     iron_core.network_config.activation_function = nn.Tanh()
-    iron_core.network_config.fourier_features = False
-    iron_core.network_config.fourier_sigma = 0.2
-    iron_core.network_config.fourier_mapping_size = 256
+    iron_core.network_config.fourier_features = True
+    iron_core.network_config.fourier_sigma = 0.4
+    iron_core.network_config.fourier_mapping_size = 128
 
     iron_core.nu_network_config.hidden_layers = 4
     iron_core.nu_network_config.hidden_neurons = 64
@@ -202,9 +202,9 @@ def main():
     inner_air_hole.network_config.hidden_layers = 4
     inner_air_hole.network_config.hidden_neurons = 64
     inner_air_hole.network_config.activation_function = nn.Tanh()
-    inner_air_hole.network_config.fourier_features = False
-    inner_air_hole.network_config.fourier_sigma = 0.2
-    inner_air_hole.network_config.fourier_mapping_size = 256
+    inner_air_hole.network_config.fourier_features = True
+    inner_air_hole.network_config.fourier_sigma = 0.4
+    inner_air_hole.network_config.fourier_mapping_size = 128
     inner_air_hole.build_domain()
     print(f"Domain 'inner_air_hole' section area: {inner_air_hole.section_area:.6e} m^2.")
 
@@ -231,8 +231,8 @@ def main():
         coil_dom.network_config.hidden_neurons = 32
         coil_dom.network_config.activation_function = nn.Tanh()
         coil_dom.network_config.fourier_features = True
-        coil_dom.network_config.fourier_sigma = 0.25
-        coil_dom.network_config.fourier_mapping_size = 32
+        coil_dom.network_config.fourier_sigma = 0.3
+        coil_dom.network_config.fourier_mapping_size = 64
         coil_dom.build_domain()
         print(f"Domain '{c_name}' section area: {coil_dom.section_area:.6e} m^2, current density Jz: {coil_dom.current_density:.6e} A/m^2.")
 
@@ -249,9 +249,9 @@ def main():
     bg_domain.network_config.hidden_layers = 4
     bg_domain.network_config.hidden_neurons = 128
     bg_domain.network_config.activation_function = nn.Tanh()
-    bg_domain.network_config.fourier_features = False
-    bg_domain.network_config.fourier_sigma = 0.2
-    bg_domain.network_config.fourier_mapping_size = 256
+    bg_domain.network_config.fourier_features = True
+    bg_domain.network_config.fourier_sigma = 0.5
+    bg_domain.network_config.fourier_mapping_size = 128
 
     pinn_model.update_electromagnetic_pinn()
 
