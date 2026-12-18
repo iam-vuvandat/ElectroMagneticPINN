@@ -66,14 +66,54 @@ class InterfaceLoss:
         edge_idx = torch.argmin(dist_sq, dim=1)
 
         t_edge = torch.gather(proj, 1, edge_idx.unsqueeze(1))
-        corner_w = torch.tanh(12.0 * t_edge) * torch.tanh(12.0 * (1.0 - t_edge))
+        local_edge_len = torch.clamp(edge_lens[edge_idx], min=1e-12)
 
         all_verts = self._get_all_material_vertices(pts_det.device, pts_det.dtype)
-        if all_verts is not None:
+        if all_verts is not None and all_verts.shape[0] > 0:
+            v_rel = all_verts.unsqueeze(0) - start_pts.unsqueeze(1)
+            e_vec = edge_vecs.unsqueeze(1)
+            e_len_sq = edge_lens ** 2 + 1e-12
+            t_v = torch.sum(v_rel * e_vec, dim=2) / e_len_sq
+            proj_v = start_pts.unsqueeze(1) + t_v.unsqueeze(-1) * e_vec
+            perp_dist = torch.norm(all_verts.unsqueeze(0) - proj_v, dim=2)
+            perp_tol = torch.clamp(1e-4 * edge_lens, min=1e-7)
+            on_edge = (perp_dist <= perp_tol) & (t_v >= -1e-4) & (t_v <= 1.0 + 1e-4)
+            t_v_clamped = torch.clamp(t_v, 0.0, 1.0)
+
+            t_v_for_pt = t_v_clamped[edge_idx]
+            on_edge_for_pt = on_edge[edge_idx]
+
+            left_candidates = torch.where(
+                on_edge_for_pt & (t_v_for_pt <= t_edge),
+                t_v_for_pt,
+                torch.zeros_like(t_v_for_pt)
+            )
+            t_left = torch.max(left_candidates, dim=1, keepdim=True)[0]
+
+            right_candidates = torch.where(
+                on_edge_for_pt & (t_v_for_pt >= t_edge),
+                t_v_for_pt,
+                torch.ones_like(t_v_for_pt)
+            )
+            t_right = torch.min(right_candidates, dim=1, keepdim=True)[0]
+
+            span = t_right - t_left
+            is_degenerate = span <= 1e-9
+            safe_span = torch.where(is_degenerate, torch.ones_like(span), span)
+            t_local = torch.where(
+                is_degenerate,
+                torch.zeros_like(t_edge),
+                torch.clamp((t_edge - t_left) / safe_span, 0.0, 1.0)
+            )
+            subseg_len = torch.clamp(safe_span * local_edge_len, min=1e-12)
+
+            corner_w = torch.tanh(12.0 * t_local) * torch.tanh(12.0 * (1.0 - t_local))
             v_dists = torch.cdist(pts_det, all_verts, p=2.0)
             min_v_dist, _ = torch.min(v_dists, dim=1, keepdim=True)
-            vertex_w = torch.tanh(25.0 * (min_v_dist / self.L0)) ** 2
+            vertex_w = torch.tanh(25.0 * (min_v_dist / subseg_len)) ** 2
             corner_w = corner_w * vertex_w
+        else:
+            corner_w = torch.tanh(12.0 * t_edge) * torch.tanh(12.0 * (1.0 - t_edge))
 
         nx = unit_normals[edge_idx, 0:1]
         ny = unit_normals[edge_idx, 1:2]
@@ -102,9 +142,20 @@ class InterfaceLoss:
 
         return nx, ny, tx, ty, corner_w, hx_a_star, hy_a_star, hx_b_star, hy_b_star
 
-    def compute_pointwise_pair_components(self, key_a, domain_a, key_b, domain_b, pts, precomputed_geom=None):
+    def compute_pointwise_pair_components(
+        self,
+        key_a,
+        domain_a,
+        key_b,
+        domain_b,
+        pts,
+        precomputed_geom=None,
+        return_weights=False
+    ):
         if pts.shape[0] == 0:
             empty = torch.empty((0, 1), device=pts.device, dtype=pts.dtype)
+            if return_weights:
+                return empty, empty, empty, empty
             return empty, empty, empty
 
         model = self.electro_magnetic_pinn.pinn_architecture_instance
@@ -168,6 +219,8 @@ class InterfaceLoss:
 
         err_Ht = corner_w * ((Ht_a_star - Ht_b_star) ** 2)
 
+        if return_weights:
+            return err_val, err_Bn, err_Ht, corner_w
         return err_val, err_Bn, err_Ht
 
     def _compute_pair_components(self, key_a, domain_a, key_b, domain_b, pts, precomputed_geom=None):
@@ -175,13 +228,14 @@ class InterfaceLoss:
             zero = torch.tensor(0.0, device=pts.device)
             return zero, zero, zero, zero
 
-        err_val, err_Bn, err_Ht = self.compute_pointwise_pair_components(
-            key_a, domain_a, key_b, domain_b, pts, precomputed_geom=precomputed_geom
+        err_val, err_Bn, err_Ht, corner_w = self.compute_pointwise_pair_components(
+            key_a, domain_a, key_b, domain_b, pts, precomputed_geom=precomputed_geom, return_weights=True
         )
 
         loss_val = torch.mean(err_val)
-        loss_Bn = torch.mean(err_Bn)
-        loss_Ht = torch.mean(err_Ht)
+        weight_sum = torch.sum(corner_w) + 1e-12
+        loss_Bn = torch.sum(err_Bn) / weight_sum
+        loss_Ht = torch.sum(err_Ht) / weight_sum
 
         if domain_b is not None and getattr(domain_b, 'domain_name', '') != 'background':
             w_az = 0.5 * (
@@ -203,4 +257,3 @@ class InterfaceLoss:
 
         weighted_interface = w_az * loss_val + w_bn * loss_Bn + w_ht * loss_Ht
         return weighted_interface, loss_val, loss_Bn, loss_Ht
-

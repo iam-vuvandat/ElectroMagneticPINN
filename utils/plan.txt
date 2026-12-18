@@ -1,0 +1,367 @@
+================================================================
+
+GIAI DOAN 1 (P0): SUA LOI TOAN HOC, VAT LY VA HINH HOC COT LOI
+
+================================================================================
+
+
+
+1. Can bang thang do (Stiffness) cua phuong trinh PDE theo tu tro $\nu^*$
+
+   - File lien quan:
+
+     * src/physics_informed_model/physics_domain/physical_equations/maxwell_pde_loss.py
+
+     * src/physics_informed_model/training_engine/compute_loss.py
+
+   - Van de:
+
+     Trong loi sat tu ($\mu_r \gg 1 \Rightarrow \nu^* \ll 1$), thang du PDE nho hon
+
+     hang nghin lan so voi khong khi, khien MSE PDE trong loi sat bi triet tieu
+
+     so voi khong khi.
+
+   - Hanh dong:
+
+     * Chuan hoa thang du PDE theo he so thang tu tro dac trung $\bar{\nu}_{\text{dom}}^*$
+
+       cua tung mien (hoac chia theo `nu_star.detach()` tai diem) truoc khi tinh binh phuong.
+
+     * Kiem tra lai can bang trong so giua so hang dong dien $J_z^*$ va so hang tu truong
+
+       trong mien co ca vat lieu tu tinh va dong dien.
+
+
+
+2. Sua ham trong so giam chan goc (`corner_w`) tai giao dien
+
+   - File lien quan:
+
+     * src/physics_informed_model/physics_domain/physical_equations/interface_loss.py
+
+   - Van de:
+
+     `vertex_w = tanh(25 * min_v_dist / L0)**2` phu thuoc vao $L_0$ toan cuc, lam mat
+
+     hau het trong so tren cac canh ngan / khe ho khong khi mong. Ngoai ra `torch.mean`
+
+     khong chia lai cho tong trong so.
+
+   - Hanh dong:
+
+     * Tinh `vertex_w` dua tren chieu dai canh cuc bo thay vi $L_0$ toan cuc.
+
+     * Chuyen trung binh loss $B_n$ va $H_t$ sang trung binh co trong so:
+
+       `sum(corner_w * err) / (sum(corner_w) + eps)`.
+
+
+
+3. Can giua toa do dau vao mang no-ron
+
+   - File lien quan:
+
+     * src/physics_informed_model/architectures/forward_network.py
+
+     * src/physics_informed_model/simulation_domain_engine/simulation_domain.py
+
+   - Van de:
+
+     Hien tai chi chia `xy / L0` ma khong tru tam mien `(x_mid, y_mid)`, gay lech
+
+     phan phoi dau vao neu hinh hoc dat lech goc toa do.
+
+   - Hanh dong:
+
+     * Bo sung thuoc tinh `domain_center` (`[x_mid, y_mid]`) trong `SimulationDomain`.
+
+     * Chuan hoa dau vao trong `forward_network` va `forward_nu_network` thanh
+
+       `(xy - domain_center) / L0` de toa do luon nam trong $[-1, 1]^2$.
+
+
+
+4. Cai tien vong lap diem bat dong (FPI) va mang phu $\nu^*(x, y)$
+
+   - File lien quan:
+
+     * src/physics_informed_model/training_engine/fit_nu_network_step.py
+
+     * src/physics_informed_model/electro_magnetic_pinn_engine/execute_training_process.py
+
+     * src/physics_informed_model/training_engine/fpi_convergence_tracker.py
+
+   - Van de:
+
+     (a) `nu_net` chi duoc khop tren `interior_points` nhung lai duoc truy van tren
+
+     giao dien (`outer_surface_points`, `shared_interfaces`);
+
+     (b) Thieu LR scheduler khi fit `nu_net`;
+
+     (c) Tieu chi dung som FPI dua tren do lech lien buoc bi thu nho theo `alpha_damping`.
+
+   - Hanh dong:
+
+     * Gom ca `interior_points` va cac diem giao dien thuoc mien phi tuyen vao tap
+
+       du lieu huan luyen cua `fit_nu_network_step`.
+
+     * Them `CosineAnnealingLR` (hoac L-BFGS ngan) va dieu kien dung som cho vong fit `nu_net`.
+
+     * Su dung truc tiep sai so nhat quan voi bang $B\text{-}H$ (`evaluate_against_bh_reference`)
+
+       lam chi so kiem tra hoi tu FPI.
+
+
+
+5. Chuan hoa nguong hinh hoc tuong doi va xu ly bien ngoai / chong lan
+
+   - File lien quan:
+
+     * src/physics_informed_model/physics_domain/collocation_sampler.py
+
+     * src/physics_informed_model/simulation_domain_engine/validate_non_overlapping_domains.py
+
+     * src/physics_informed_model/simulation_domain_engine/material_domain/polygon_signed_distance_field.py
+
+   - Hanh dong:
+
+     * Thay cac nguong tuyet doi `1e-4`, `1e-5` bang nguong ty le theo $L_0$ (vd: `1e-4 * L0`).
+
+     * Loai tru cac canh trung voi bien hop mo phong ngoai khoi `outer_surface_points`
+
+       (tranh ep dieu kien giao dien voi `background` tai bien ngoai).
+
+     * Thay kiem tra chong lan bang luoi $80 \times 80$ bang kiem tra giao cat da giac chinh xac.
+
+     * Loai bo `+ 1e-12` trong `sqrt` cua `polygon_signed_distance_field` (dung `clamp(min=0.0)`
+
+       vi SDF khong lay dao ham) de khoang cach tren bien bang dung 0.
+
+
+
+6. Sua cac sai lech nho ve vat ly va hien thi
+
+   - File lien quan:
+
+     * src/physics_informed_model/training_engine/compute_loss.py
+
+     * src/physics_informed_model/simulation_domain_engine/domain_visualizer.py
+
+     * src/physics_informed_model/simulation_domain_engine/material_library/material_data.py
+
+     * src/physics_informed_model/physics_domain/physical_equations/interface_loss.py
+
+   - Hanh dong:
+
+     * Tach bach ro rang loss chua nhan trong so va loss da nhan trong so trong `last_loss_tensors`
+
+       de bieu do lich su loss chinh xac.
+
+     * Doi cach ve $J_z$ trong `domain_visualizer.py` tu `quiver` theo truc $y$ sang ban do mau
+
+       (`imshow`/`contourf`) hoac ky hieu cham/cheo (vao/ra mat phang $z$).
+
+     * Tinh `nu_b_star` cho `background` tu `bg_domain.physics_config.relative_permeability`
+
+       va `VACUUM_RELUCTIVITY / nu0` thay vi gan cung `1.0`.
+
+     * Ra soat lai `relative_permeability` khoi dau cua `steel_1008` cho nhat quan voi do doc dau
+
+       cua bang $B\text{-}H$.
+
+
+
+================================================================================
+
+GIAI DOAN 2 (P1): TOI UU HIEU NANG TINH TOAN VA CHAT LUONG HOI TU
+
+================================================================================
+
+
+
+1. Loai bo nut that dong bo GPU-CPU trong vong lap Adam
+
+   - File lien quan:
+
+     * src/physics_informed_model/training_engine/train_adam.py
+
+   - Van de:
+
+     Moi epoch dang goi `torch.isfinite(loss)`, `clip_grad_norm_(...).item()` cho tung
+
+     mang con, va `loss.item()` / `tolist()`, gay nghien dong bo GPU-CPU.
+
+   - Hanh dong:
+
+     * Chi kiem tra `isfinite`, tinh/doc `grad_norm` va `loss.item()` theo chu ky
+
+       `log_interval` (hoac luu tich luy tren GPU roi chuyen ve CPU 1 lan moi `log_interval`).
+
+     * Gom `clip_grad_norm_` khi khong can thong ke chi tiet moi buoc.
+
+
+
+2. Cache du lieu tinh va gom batch cho mang `background`
+
+   - File lien quan:
+
+     * src/physics_informed_model/physics_domain/collocation_sampler.py
+
+     * src/physics_informed_model/simulation_domain_engine/material_domain/evaluate_reluctivity.py
+
+     * src/physics_informed_model/training_engine/compute_loss.py
+
+     * src/physics_informed_model/training_visualizer/save_frame.py
+
+   - Hanh dong:
+
+     * Cache ket qua `_build_split_subsegments` (outer vs shared segments) mot lan duy nhat
+
+       sau khi dung xong hinh hoc, tranh tinh lai $O(N^2)$ moi lan dynamic resampling.
+
+     * Cache tensor `b_pts`, `h_pts` tren GPU trong `MaterialDomain` thay vi tao lai tu Python list.
+
+     * Gom tat ca diem giao dien phia `background` thanh mot batch duy nhat khi forward/autograd.
+
+     * Loai bo tinh lai dao ham bac 1 hai lan va `create_graph=True` du thua trong `save_frame.py`.
+
+
+
+3. Nang cap thuat toan toi uu va bo sung dieu kien bien
+
+   - File lien quan:
+
+     * src/physics_informed_model/training_engine/ (them `train_lbfgs.py`)
+
+     * src/physics_informed_model/simulation_domain_engine/boundary/boundary.py
+
+     * src/physics_informed_model/training_engine/compute_loss.py
+
+     * src/physics_informed_model/training_engine/compute_auto_scale.py
+
+   - Hanh dong:
+
+     * Bo sung giai doan tinh chinh L-BFGS (`line_search_fn="strong_wolfe"`) sau Adam
+
+       de dat do chinh xac cao hon (tiem can FEM).
+
+     * Bo sung can bang trong so loss tu dong (GradNorm, ReLoBRaLo hoac RBA) giua
+
+       PDE / $A_z$ / $B_n$ / $H_t$ / BC.
+
+     * Ho tro dieu kien bien Neumann ($\partial_n A_z = 0$) va bien tuan hoan/phan tuan hoan
+
+       tren tung canh cua `Boundary`.
+
+     * Cho phep hop mo phong hinh chu nhat theo ty le thuc trong `compute_auto_scale.py`
+
+       thay vi ep buoc hinh vuong.
+
+     * Nang cap noi suy duong cong $B\text{-}H$ sang Cubic Hermite / Monotone PCHIP
+
+       de dao ham $d\nu/dB$ lien tuc.
+
+
+
+================================================================================
+
+GIAI DOAN 3 (P2): TAI CAU TRUC KIEN TRUC VA CHUAN HOA KY THUAT
+
+================================================================================
+
+
+
+1. Gop cac module bi phan manh va loai bo ma lap
+
+   - Hanh dong:
+
+     * Gop cac file nho (2-10 dong) ve dung class/module chinh (`material_domain.py`,
+
+       `simulation_domain.py`, `xpinn_architecture.py`, `training_manager.py`).
+
+     * Thong nhat mot phong cach thiet ke duy nhat cho cac method cua class.
+
+     * Tach dung chung:
+
+       - `plotting_utils.py` (bang mau `ANSYS_FEM_HEX_COLORS`, ham ve contour/outline dung chung
+
+         cho `plot_fields.py` va `save_frame.py`).
+
+       - `checkpoint_utils.py` (`get_project_root`, `resolve_checkpoint_filepath`).
+
+       - `constants.py` (tinh `VACUUM_PERMEABILITY = 4e-7 * math.pi` va
+
+         `VACUUM_RELUCTIVITY = 1.0 / VACUUM_PERMEABILITY` tai mot noi duy nhat).
+
+       - Ham tien ich chung tinh $(B_x, B_y)$ tu `autograd.grad`.
+
+
+
+2. Chuan hoa cau hinh bang `dataclass` va loai bo trang thai ngam
+
+   - Hanh dong:
+
+     * Thay `SimpleNamespace` bang `dataclass` cho `SamplerConfig`, `TrainingConfig`,
+
+       `VisualizationConfig`, `PhysicsConfig`, `NetworkConfig`, `GeometryConfig`.
+
+     * Khong ghi de/chen key an (`_cached_*`) vao dictionary `domains_data` cua nguoi goi;
+
+       dung lop boc `CollocationBatch` rieng.
+
+     * Sua loi ghi de `domain_id` trong `load_checkpoint.py` (`_restore_domains_from_specs`)
+
+       va cap nhat lai `background_domain.section_area` khi chen mien moi.
+
+     * Cap nhat `coercive_magnitude` khi goi `assign_coercive_direction()`.
+
+     * Sua `build_single_network.py` de tao moi activation cho tung tang (dung class/factory
+
+       hoac `copy.deepcopy`) thay vi dung chung 1 instance.
+
+
+
+3. Ho tro da thiet bi, cai tien checkpoint, dong goi va kiem thu
+
+   - Hanh dong:
+
+     * Cho phep chon `device` linh hoat (`cuda` / `cpu` / `mps`); chi bat `fused=True`
+
+       cho Adam khi chay tren CUDA.
+
+     * Dam bao tinh tai lap (co dinh `torch.manual_seed`, `np.random.seed` theo config).
+
+     * Chuyen checkpoint sang `torch.save` ket hop metadata co cau truc (han che `pickle` thuan).
+
+     * Go bo `matplotlib.use('Agg')` o cap module va tranh thay doi `plt.rcParams` toan cuc.
+
+     * Thay `except Exception: pass` bang logging canh bao ro rang.
+
+     * Bo sung `__init__.py`, `pyproject.toml`, chuan hoa duong dan import.
+
+     * Xay dung bo unit test (`pytest`):
+
+       - Kiem tra SDF, dien tich, phap tuyen (bao gom da giac co lo rong).
+
+       - Kiem tra nghiem giai tich 2D (day dan tron, nam cham tru trong khong khi).
+
+       - Kiem tra luu/tai checkpoint tren ca CPU va GPU.
+
+
+
+================================================================================
+
+TIEU CHI NGHIEM THU TONG THE
+
+================================================================================
+
+- Sai so tuong doi $L_2$ cua $|B|$ so voi FEM giam ro ret trong loi sat tu phi tuyen.
+
+- Toc do huan luyen (ms/epoch) tren GPU cai thien it nhat 30-50% nho bo dong bo GPU-CPU.
+
+- Chay duoc toan bo pipeline (it nhat cho test nho va load checkpoint) tren ca CPU va CUDA.
+
+- Toan bo unit test va bai test nghiem giai tich deu pass.

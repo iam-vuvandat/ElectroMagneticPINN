@@ -72,6 +72,12 @@ class SimulationDomain:
     def B0(self) -> float:
         return self.H0 / self.nu0
 
+    @property
+    def xy_center(self) -> Tuple[float, float]:
+        x_min, x_max = self.x_boundaries_tuple
+        y_min, y_max = self.y_boundaries_tuple
+        return (0.5 * (float(x_min) + float(x_max)), 0.5 * (float(y_min) + float(y_max)))
+
     def clear_scale_cache(self) -> None:
         self.__dict__.pop('A0', None)
         self.__dict__.pop('B0', None)
@@ -166,4 +172,3 @@ class SimulationDomain:
             y_boundaries_tuple=y_boundaries_tuple,
             resolution=resolution
         )
-

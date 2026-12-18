@@ -30,6 +30,10 @@ class ElectroMagneticPINN:
             enable_nonlinear_adaptation_stage=True,
             linear_warmup_epochs_ratio=0.3,
 
+            normalize_pde_by_reluctivity=True,
+            pde_reluctivity_norm_mode="pointwise",
+            center_network_inputs=True,
+
             adam_learning_rate=1e-3,
             adam_eta_min=1e-6,
             fpi_lr_begin=3e-4,
@@ -133,6 +137,10 @@ class ElectroMagneticPINN:
     def A0(self):
         return self.simulation_domain_engine_instance.A0
 
+    @property
+    def xy_center(self):
+        return self.simulation_domain_engine_instance.xy_center
+
     def update_electromagnetic_pinn(self):
         self._build_system()
 
@@ -187,4 +195,3 @@ class ElectroMagneticPINN:
                 device=getattr(self, 'computation_device', torch.device('cuda'))
             )
         return self.collocation_sampler_instance.get_training_points_count(domains_data=domains_data)
-
