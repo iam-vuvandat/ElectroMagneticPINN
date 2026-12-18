@@ -11,4 +11,3 @@ def compute_global_signed_distance_field(domains_list, points_tensor):
         global_signed_distance_field = torch.minimum(global_signed_distance_field, current_signed_distance_field)
         
     return global_signed_distance_field
-

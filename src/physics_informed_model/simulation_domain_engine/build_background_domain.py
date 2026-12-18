@@ -47,4 +47,3 @@ def build_background_domain(self, domain_name="background", training_config=None
         dom.domain_id = idx + 1
 
     return self.background_domain
-

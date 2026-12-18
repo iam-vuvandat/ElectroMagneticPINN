@@ -119,7 +119,7 @@ def main():
     iron_yoke.physics_config.current = 0.0
     iron_yoke.physics_config.is_nonlinear = True
 
-    iron_yoke.training_config.pde_weight = 50.0
+    iron_yoke.training_config.pde_weight = 1.0
     iron_yoke.training_config.interface_weight = 1.0
     iron_yoke.training_config.interface_potential_weight = 1.0
     iron_yoke.training_config.interface_bn_weight = 1.0

@@ -270,7 +270,13 @@ def load_checkpoint(pinn_instance, filepath=None):
         vis.bn_loss_history = checkpoint_data.get("bn_loss_history", [])
         vis.ht_loss_history = checkpoint_data.get("ht_loss_history", [])
         vis.bc_loss_history = checkpoint_data.get("bc_loss_history", [])
+        vis.weighted_az_loss_history = checkpoint_data.get("weighted_az_loss_history", [])
+        vis.weighted_bn_loss_history = checkpoint_data.get("weighted_bn_loss_history", [])
+        vis.weighted_ht_loss_history = checkpoint_data.get("weighted_ht_loss_history", [])
+        if checkpoint_data.get("subnetwork_labels"):
+            vis.subnetwork_labels = list(checkpoint_data.get("subnetwork_labels", []))
+        vis.subnetwork_loss_history = copy.deepcopy(checkpoint_data.get("subnetwork_loss_history", {}))
+        vis.subnetwork_grad_mean_history = copy.deepcopy(checkpoint_data.get("subnetwork_grad_mean_history", {}))
 
     print(f"Checkpoint successfully loaded from: {path}")
     return pinn_instance
-

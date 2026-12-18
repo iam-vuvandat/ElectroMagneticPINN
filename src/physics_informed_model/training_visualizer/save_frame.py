@@ -6,6 +6,7 @@ import matplotlib.colors as mcolors
 from matplotlib.colors import LogNorm, Normalize
 from simulation_domain_engine.global_physical_properties_evaluation import VACUUM_RELUCTIVITY
 from training_engine.resolve_domain_net_key import resolve_domain_net_key
+from training_engine.compute_loss import build_subnetwork_label_map
 
 ANSYS_FEM_HEX_COLORS = [
     '#0000FF', '#0036FF', '#006BFF', '#00A1FF', '#00D7FF',
@@ -15,17 +16,41 @@ ANSYS_FEM_HEX_COLORS = [
 ]
 
 
-def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakdown=None, fpi_step=None):
+def _get_subnetwork_color(index, total_count):
+    cmap = plt.get_cmap('tab10' if total_count <= 10 else 'tab20')
+    return cmap(index % cmap.N)
+
+
+def save_frame(
+    visualizer_instance,
+    epoch,
+    loss_value,
+    domains_data,
+    loss_breakdown=None,
+    fpi_step=None,
+    subnetwork_loss_breakdown=None,
+    subnetwork_grad_mean=None
+):
     tm = getattr(visualizer_instance.electro_magnetic_pinn, 'training_manager_instance', None)
     if loss_breakdown is None and tm is not None:
         loss_breakdown = getattr(tm, 'last_loss_breakdown', {})
     if loss_breakdown is None:
         loss_breakdown = {}
+    if subnetwork_loss_breakdown is None and tm is not None:
+        subnetwork_loss_breakdown = getattr(tm, 'last_subnetwork_loss_breakdown', {})
+    if subnetwork_grad_mean is None and tm is not None:
+        subnetwork_grad_mean = getattr(tm, 'last_subnetwork_grad_mean', {})
     if fpi_step is None:
         fpi_step = getattr(tm, 'current_fpi_step', 0) if tm is not None else 0
 
     if not visualizer_instance.epoch_history or visualizer_instance.epoch_history[-1] != int(epoch):
-        visualizer_instance.record_history(epoch, loss_value, loss_breakdown=loss_breakdown)
+        visualizer_instance.record_history(
+            epoch,
+            loss_value,
+            loss_breakdown=loss_breakdown,
+            subnetwork_loss_breakdown=subnetwork_loss_breakdown,
+            subnetwork_grad_mean=subnetwork_grad_mean
+        )
 
     model = visualizer_instance.electro_magnetic_pinn.pinn_architecture_instance
     pde_evaluator = visualizer_instance.electro_magnetic_pinn.maxwell_pde_loss_instance
@@ -168,7 +193,15 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
         if err_bc_list:
             err_bc_all = np.concatenate(err_bc_list)
 
-    fig, axs = plt.subplots(3, 4, figsize=(24, 15))
+    subnet_labels = list(getattr(visualizer_instance, 'subnetwork_labels', []))
+    if not subnet_labels:
+        subnet_labels = list(build_subnetwork_label_map(model).values())
+    num_subnets = len(subnet_labels)
+    extra_rows = (num_subnets + 1) // 2
+    total_rows = 4 + extra_rows
+    fig_height = 5 * total_rows
+
+    fig, axs = plt.subplots(total_rows, 4, figsize=(24, fig_height))
     n_levels = getattr(vis_cfg, 'contour_levels', 60)
 
     def draw_domain_outlines(ax_target, color='#111111', linestyle='-', linewidth=1.0, alpha=0.85):
@@ -254,13 +287,15 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     axs[0, 1].set_title("PDE residual map", fontsize=11, fontweight='bold')
     axs[0, 1].set_aspect('equal')
 
-    ax_loss = axs[0, 2]
     steps = visualizer_instance.epoch_history
-    ax_loss.plot(steps, visualizer_instance.pde_loss_history, label="PDE loss", linewidth=1.2)
-    ax_loss.plot(steps, visualizer_instance.az_loss_history, label=r"$A_z$ loss", linewidth=1.2)
-    ax_loss.plot(steps, visualizer_instance.bn_loss_history, label=r"$B_n$ loss", linewidth=1.2)
-    ax_loss.plot(steps, visualizer_instance.ht_loss_history, label=r"$H_t$ loss", linewidth=1.2)
-    ax_loss.plot(steps, visualizer_instance.bc_loss_history, label="BC loss", linewidth=1.2)
+    marker_kw = {'marker': 'o', 'markersize': 3} if len(steps) == 1 else {}
+
+    ax_loss = axs[0, 2]
+    ax_loss.plot(steps, visualizer_instance.pde_loss_history, label="PDE loss", linewidth=1.2, **marker_kw)
+    ax_loss.plot(steps, visualizer_instance.az_loss_history, label=r"$A_z$ loss", linewidth=1.2, **marker_kw)
+    ax_loss.plot(steps, visualizer_instance.bn_loss_history, label=r"$B_n$ loss", linewidth=1.2, **marker_kw)
+    ax_loss.plot(steps, visualizer_instance.ht_loss_history, label=r"$H_t$ loss", linewidth=1.2, **marker_kw)
+    ax_loss.plot(steps, visualizer_instance.bc_loss_history, label="BC loss", linewidth=1.2, **marker_kw)
     ax_loss.set_yscale('log')
     ax_loss.set_title("Component loss history", fontsize=11, fontweight='bold')
     ax_loss.set_xlabel("Step")
@@ -269,7 +304,7 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     ax_loss.legend(loc="upper right", fontsize=8.5)
 
     ax_tot = axs[0, 3]
-    ax_tot.plot(steps, visualizer_instance.loss_history, label="Total loss", color="#111111", linewidth=1.4)
+    ax_tot.plot(steps, visualizer_instance.loss_history, label="Total loss", color="#111111", linewidth=1.4, **marker_kw)
     ax_tot.set_yscale('log')
     ax_tot.set_title("Total loss history", fontsize=11, fontweight='bold')
     ax_tot.set_xlabel("Step")
@@ -417,8 +452,157 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     axs[2, 3].set_title("B vector map", fontsize=11, fontweight='bold')
     axs[2, 3].set_aspect('equal')
 
+    ax_wcomp = axs[3, 0]
+    w_az_hist = getattr(visualizer_instance, 'weighted_az_loss_history', [])
+    w_bn_hist = getattr(visualizer_instance, 'weighted_bn_loss_history', [])
+    w_ht_hist = getattr(visualizer_instance, 'weighted_ht_loss_history', [])
+    weighted_series = [
+        ("PDE (w)", visualizer_instance.pde_loss_history),
+        (r"$A_z$ (w)", w_az_hist if len(w_az_hist) == len(steps) else visualizer_instance.az_loss_history),
+        (r"$B_n$ (w)", w_bn_hist if len(w_bn_hist) == len(steps) else visualizer_instance.bn_loss_history),
+        (r"$H_t$ (w)", w_ht_hist if len(w_ht_hist) == len(steps) else visualizer_instance.ht_loss_history),
+        ("BC (w)", visualizer_instance.bc_loss_history)
+    ]
+    plotted_w = False
+    for s_label, s_vals in weighted_series:
+        if len(s_vals) == len(steps) and len(s_vals) > 0 and max(s_vals) > 1e-15:
+            ax_wcomp.plot(steps, s_vals, label=s_label, linewidth=1.2, **marker_kw)
+            plotted_w = True
+    if not plotted_w and len(steps) > 0:
+        ax_wcomp.plot(steps, visualizer_instance.loss_history, label="Total", color="#111111", linewidth=1.2, **marker_kw)
+    ax_wcomp.set_yscale('log')
+    ax_wcomp.set_title("Weighted component loss history", fontsize=11, fontweight='bold')
+    ax_wcomp.set_xlabel("Step")
+    ax_wcomp.set_ylabel("Weighted Loss")
+    ax_wcomp.grid(True, which="both", ls="--", alpha=0.25)
+    ax_wcomp.legend(loc="upper right", fontsize=8.0)
+
+    sub_loss_hist = getattr(visualizer_instance, 'subnetwork_loss_history', {})
+    sub_grad_hist = getattr(visualizer_instance, 'subnetwork_grad_mean_history', {})
+
+    ax_sub_tot = axs[3, 1]
+    for s_idx, lbl in enumerate(subnet_labels):
+        vals = sub_loss_hist.get(lbl, {}).get("total", [])
+        if len(vals) == len(steps) and len(vals) > 0:
+            ax_sub_tot.plot(
+                steps, vals,
+                label=lbl,
+                color=_get_subnetwork_color(s_idx, num_subnets),
+                linewidth=1.2,
+                **marker_kw
+            )
+    ax_sub_tot.set_yscale('log')
+    ax_sub_tot.set_title("All sub-networks total loss", fontsize=11, fontweight='bold')
+    ax_sub_tot.set_xlabel("Step")
+    ax_sub_tot.set_ylabel("Sub-network Total Loss")
+    ax_sub_tot.grid(True, which="both", ls="--", alpha=0.25)
+    if num_subnets > 0:
+        ax_sub_tot.legend(loc="upper right", fontsize=8.0, ncol=1 if num_subnets <= 5 else 2)
+
+    ax_sub_pde = axs[3, 2]
+    for s_idx, lbl in enumerate(subnet_labels):
+        vals = sub_loss_hist.get(lbl, {}).get("raw_pde", [])
+        if len(vals) == len(steps) and len(vals) > 0:
+            ax_sub_pde.plot(
+                steps, vals,
+                label=lbl,
+                color=_get_subnetwork_color(s_idx, num_subnets),
+                linewidth=1.2,
+                **marker_kw
+            )
+    ax_sub_pde.set_yscale('log')
+    ax_sub_pde.set_title("All sub-networks raw PDE loss", fontsize=11, fontweight='bold')
+    ax_sub_pde.set_xlabel("Step")
+    ax_sub_pde.set_ylabel("Raw PDE MSE")
+    ax_sub_pde.grid(True, which="both", ls="--", alpha=0.25)
+    if num_subnets > 0:
+        ax_sub_pde.legend(loc="upper right", fontsize=8.0, ncol=1 if num_subnets <= 5 else 2)
+
+    ax_sub_grad = axs[3, 3]
+    for s_idx, lbl in enumerate(subnet_labels):
+        vals = sub_grad_hist.get(lbl, [])
+        if len(vals) == len(steps) and len(vals) > 0:
+            ax_sub_grad.plot(
+                steps, vals,
+                label=lbl,
+                color=_get_subnetwork_color(s_idx, num_subnets),
+                linewidth=1.2,
+                **marker_kw
+            )
+    ax_sub_grad.set_yscale('log')
+    ax_sub_grad.set_title("All sub-networks mean gradient", fontsize=11, fontweight='bold')
+    ax_sub_grad.set_xlabel("Step")
+    ax_sub_grad.set_ylabel("Mean |grad|")
+    ax_sub_grad.grid(True, which="both", ls="--", alpha=0.25)
+    if num_subnets > 0:
+        ax_sub_grad.legend(loc="upper right", fontsize=8.0, ncol=1 if num_subnets <= 5 else 2)
+
+    for s_idx, lbl in enumerate(subnet_labels):
+        row_idx = 4 + (s_idx // 2)
+        col_loss = (s_idx % 2) * 2
+        col_grad = col_loss + 1
+        dom_color = _get_subnetwork_color(s_idx, num_subnets)
+
+        ax_dl = axs[row_idx, col_loss]
+        s_entry = sub_loss_hist.get(lbl, {})
+        tot_vals = s_entry.get("total", [])
+        if len(tot_vals) == len(steps) and len(tot_vals) > 0:
+            ax_dl.plot(steps, tot_vals, label="Total", color="#111111", linewidth=1.4, **marker_kw)
+
+        comp_specs = [
+            ("pde", "PDE (w)", "#1f77b4", "-"),
+            ("raw_pde", "PDE (raw)", "#1f77b4", "--"),
+            ("az", r"$A_z$ (w)", "#ff7f0e", "-"),
+            ("bn", r"$B_n$ (w)", "#2ca02c", "-"),
+            ("ht", r"$H_t$ (w)", "#d62728", "-"),
+            ("bc", "BC (w)", "#9467bd", "-")
+        ]
+        for mk, m_label, m_color, m_style in comp_specs:
+            vals = s_entry.get(mk, [])
+            if len(vals) == len(steps) and len(vals) > 0 and max(vals) > 1e-15:
+                ax_dl.plot(
+                    steps, vals,
+                    label=m_label,
+                    color=m_color,
+                    linestyle=m_style,
+                    linewidth=1.15,
+                    **marker_kw
+                )
+
+        ax_dl.set_yscale('log')
+        ax_dl.set_title(f"[{lbl}] Loss components", fontsize=11, fontweight='bold')
+        ax_dl.set_xlabel("Step")
+        ax_dl.set_ylabel("Loss")
+        ax_dl.grid(True, which="both", ls="--", alpha=0.25)
+        ax_dl.legend(loc="upper right", fontsize=7.5, ncol=2)
+
+        ax_dg = axs[row_idx, col_grad]
+        g_vals = sub_grad_hist.get(lbl, [])
+        if len(g_vals) == len(steps) and len(g_vals) > 0:
+            last_g = g_vals[-1]
+            ax_dg.plot(
+                steps, g_vals,
+                label=f"mean(|g|) = {last_g:.2e}",
+                color=dom_color,
+                linewidth=1.35,
+                **marker_kw
+            )
+        ax_dg.set_yscale('log')
+        ax_dg.set_title(f"[{lbl}] Mean gradient", fontsize=11, fontweight='bold')
+        ax_dg.set_xlabel("Step")
+        ax_dg.set_ylabel("Mean |grad|")
+        ax_dg.grid(True, which="both", ls="--", alpha=0.25)
+        if len(g_vals) > 0:
+            ax_dg.legend(loc="upper right", fontsize=8.5)
+
+    if num_subnets % 2 == 1:
+        last_row = 4 + extra_rows - 1
+        axs[last_row, 2].axis('off')
+        axs[last_row, 3].axis('off')
+
     fig.suptitle(f"Training process: Step {epoch}; FPI step {fpi_step}", fontsize=16)
-    plt.tight_layout(rect=[0, 0, 1, 0.96])
+    top_rect = max(0.95, 1.0 - 0.65 / float(fig_height))
+    plt.tight_layout(rect=[0, 0, 1, top_rect])
 
     frame_name = os.path.join(visualizer_instance.output_directory, f"frame_{len(visualizer_instance.frame_paths) + 1:05d}.png")
     plt.savefig(frame_name, dpi=100)
@@ -435,4 +619,3 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
             display(Image(filename=frame_name))
         except Exception:
             pass
-

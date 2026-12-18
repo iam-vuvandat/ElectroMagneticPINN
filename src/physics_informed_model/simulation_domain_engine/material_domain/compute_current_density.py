@@ -8,4 +8,3 @@ def compute_current_density(self):
     else:
         self.current_density = 0.0
     return self.current_density
-

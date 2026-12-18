@@ -4,4 +4,3 @@ def generate_animations(visualizer_instance):
         visualizer_instance.generate_gif()
     if getattr(cfg, 'generate_mp4_video', True):
         visualizer_instance.generate_mp4()
-

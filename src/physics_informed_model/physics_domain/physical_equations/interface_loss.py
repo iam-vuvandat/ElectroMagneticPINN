@@ -203,4 +203,3 @@ class InterfaceLoss:
 
         weighted_interface = w_az * loss_val + w_bn * loss_Bn + w_ht * loss_Ht
         return weighted_interface, loss_val, loss_Bn, loss_Ht
-

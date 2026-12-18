@@ -19,4 +19,3 @@ def generate_gif(visualizer_instance):
             display(Image(filename=full_gif_path))
     except Exception as e:
         print(f"Unable to display training animation inline: {e}")
-

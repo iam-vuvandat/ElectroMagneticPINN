@@ -20,4 +20,3 @@ def create_material_domain(
         domain.assign_coercive_direction(coercive_direction)
     self.add_material_domain(domain)
     return domain
-

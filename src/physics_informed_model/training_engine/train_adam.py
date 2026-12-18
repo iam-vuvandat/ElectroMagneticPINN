@@ -1,6 +1,7 @@
 import time
 import torch
 import torch.optim as optim
+from training_engine.compute_loss import build_subnetwork_label_map
 
 
 def _compute_subnetwork_grad_norm(parameters):
@@ -12,6 +13,19 @@ def _compute_subnetwork_grad_norm(parameters):
     if sq_sum is None:
         return 0.0
     return float(torch.sqrt(sq_sum).item())
+
+
+def _compute_subnetwork_grad_mean_tensor(parameters, device):
+    abs_sum = None
+    total_numel = 0
+    for param in parameters:
+        if param.grad is not None:
+            param_abs = torch.sum(torch.abs(param.grad.detach()))
+            abs_sum = param_abs if abs_sum is None else (abs_sum + param_abs)
+            total_numel += param.grad.numel()
+    if abs_sum is None or total_numel == 0:
+        return torch.tensor(0.0, device=device)
+    return abs_sum / float(total_numel)
 
 
 def train_adam(
@@ -26,6 +40,7 @@ def train_adam(
 ):
     model = training_manager_instance.model
     model.train()
+    device = next(model.parameters()).device
 
     if hasattr(model, 'nu_networks'):
         for p in model.nu_networks.parameters():
@@ -60,14 +75,12 @@ def train_adam(
         eta_min=eta_min
     )
 
-    domain_map = getattr(model, 'domain_map', {})
-    net_labels = {}
-    for nk in model.networks.keys():
-        dom = domain_map.get(nk)
-        net_labels[nk] = getattr(dom, 'domain_name', nk) if dom is not None else nk
+    net_keys = list(model.networks.keys())
+    net_labels = build_subnetwork_label_map(model)
 
-    window_raw_grad_max = {nk: 0.0 for nk in model.networks.keys()}
-    window_clip_hits = {nk: 0 for nk in model.networks.keys()}
+    window_raw_grad_max = {nk: 0.0 for nk in net_keys}
+    window_clip_hits = {nk: 0 for nk in net_keys}
+    window_grad_mean_sum = {nk: torch.tensor(0.0, device=device) for nk in net_keys}
     window_steps = 0
 
     stop_reason = f"completed all {epochs} epochs"
@@ -100,13 +113,19 @@ def train_adam(
         loss.backward()
 
         window_steps += 1
+        step_grad_mean_tensors = {}
         for nk, sub_net in model.networks.items():
+            sub_params = list(sub_net.parameters())
+            grad_mean_t = _compute_subnetwork_grad_mean_tensor(sub_params, device)
+            step_grad_mean_tensors[nk] = grad_mean_t
+            window_grad_mean_sum[nk] = window_grad_mean_sum[nk] + grad_mean_t
+
             if max_clip_norm > 0.0:
-                raw_norm = float(torch.nn.utils.clip_grad_norm_(sub_net.parameters(), max_norm=max_clip_norm).item())
+                raw_norm = float(torch.nn.utils.clip_grad_norm_(sub_params, max_norm=max_clip_norm).item())
                 if raw_norm > max_clip_norm:
                     window_clip_hits[nk] += 1
             else:
-                raw_norm = _compute_subnetwork_grad_norm(sub_net.parameters())
+                raw_norm = _compute_subnetwork_grad_norm(sub_params)
             if raw_norm > window_raw_grad_max[nk]:
                 window_raw_grad_max[nk] = raw_norm
 
@@ -127,9 +146,19 @@ def train_adam(
             or training_manager_instance.visualizer is not None
         )
 
+        sub_loss_bd = None
+        sub_grad_mean = None
+
         if need_breakdown:
             bd = training_manager_instance.get_loss_breakdown()
             current_loss_value = bd["total"]
+            sub_loss_bd = training_manager_instance.get_subnetwork_loss_breakdown()
+            if net_keys:
+                gm_vals = torch.stack([step_grad_mean_tensors[nk] for nk in net_keys]).tolist()
+                sub_grad_mean = {net_labels[nk]: val for nk, val in zip(net_keys, gm_vals)}
+            else:
+                sub_grad_mean = {}
+            training_manager_instance.last_subnetwork_grad_mean = sub_grad_mean
         else:
             bd = None
             current_loss_value = loss.item() if target_loss_threshold is not None else None
@@ -138,7 +167,9 @@ def train_adam(
             training_manager_instance.visualizer.record_history(
                 training_manager_instance.global_step,
                 current_loss_value,
-                loss_breakdown=bd
+                loss_breakdown=bd,
+                subnetwork_loss_breakdown=sub_loss_bd,
+                subnetwork_grad_mean=sub_grad_mean
             )
 
         reached_target = (
@@ -151,6 +182,16 @@ def train_adam(
             if bd is None:
                 bd = training_manager_instance.get_loss_breakdown()
                 current_loss_value = bd["total"]
+            if sub_loss_bd is None:
+                sub_loss_bd = training_manager_instance.get_subnetwork_loss_breakdown()
+            if sub_grad_mean is None:
+                if net_keys:
+                    gm_vals = torch.stack([step_grad_mean_tensors[nk] for nk in net_keys]).tolist()
+                    sub_grad_mean = {net_labels[nk]: val for nk, val in zip(net_keys, gm_vals)}
+                else:
+                    sub_grad_mean = {}
+                training_manager_instance.last_subnetwork_grad_mean = sub_grad_mean
+
             bc_val = bd.get('boundary_loss', 0.0)
             current_lr = training_manager_instance.optimizer_adam.param_groups[0]['lr']
             az_dom_bd = training_manager_instance.get_domain_az_breakdown()
@@ -158,7 +199,7 @@ def train_adam(
             denom_steps = max(window_steps, 1)
             grad_str = ", ".join(
                 f"{net_labels[nk]}={window_raw_grad_max[nk]:.2e}({100.0 * window_clip_hits[nk] / denom_steps:.0f}%)"
-                for nk in model.networks.keys()
+                for nk in net_keys
             )
             print(
                 f"Adam epoch {epoch + 1:05d} | lr = {current_lr:.2e} | total = {current_loss_value:.4e} | "
@@ -167,9 +208,23 @@ def train_adam(
                 f"boundary = {bc_val:.2e} | Az_domains[{az_dom_str}] | "
                 f"grad_raw_max[{grad_str}] | time = {epoch_elapsed * 1000.0:.2f} ms"
             )
-            for nk in model.networks.keys():
+            if net_keys:
+                win_gm_vals = torch.stack([window_grad_mean_sum[nk] / float(denom_steps) for nk in net_keys]).tolist()
+                for nk, win_gm in zip(net_keys, win_gm_vals):
+                    lbl = net_labels[nk]
+                    s_bd = sub_loss_bd.get(lbl, {})
+                    cur_gm = sub_grad_mean.get(lbl, 0.0)
+                    print(
+                        f"  [subnetwork: {lbl}] total = {s_bd.get('total', 0.0):.3e} | "
+                        f"pde = {s_bd.get('pde', 0.0):.3e} (raw = {s_bd.get('raw_pde', 0.0):.3e}) | "
+                        f"if_w(Az/Bn/Ht) = {s_bd.get('az', 0.0):.2e}/{s_bd.get('bn', 0.0):.2e}/{s_bd.get('ht', 0.0):.2e} | "
+                        f"bc = {s_bd.get('bc', 0.0):.2e} | "
+                        f"grad_mean = {cur_gm:.2e} (win_avg = {win_gm:.2e})"
+                    )
+            for nk in net_keys:
                 window_raw_grad_max[nk] = 0.0
                 window_clip_hits[nk] = 0
+                window_grad_mean_sum[nk] = torch.tensor(0.0, device=device)
             window_steps = 0
 
         if training_manager_instance.visualizer and (
@@ -179,12 +234,18 @@ def train_adam(
             if bd is None:
                 bd = training_manager_instance.get_loss_breakdown()
                 current_loss_value = bd["total"]
+            if sub_loss_bd is None:
+                sub_loss_bd = training_manager_instance.get_subnetwork_loss_breakdown()
+            if sub_grad_mean is None:
+                sub_grad_mean = training_manager_instance.get_subnetwork_grad_mean()
             training_manager_instance.visualizer.save_frame(
                 training_manager_instance.global_step,
                 current_loss_value,
                 domains_data,
                 loss_breakdown=bd,
-                fpi_step=getattr(training_manager_instance, 'current_fpi_step', 0)
+                fpi_step=getattr(training_manager_instance, 'current_fpi_step', 0),
+                subnetwork_loss_breakdown=sub_loss_bd,
+                subnetwork_grad_mean=sub_grad_mean
             )
 
         if reached_target:

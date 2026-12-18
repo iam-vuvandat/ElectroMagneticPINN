@@ -5,7 +5,8 @@ from training_engine.fit_nu_network_step import fit_nu_network_step
 from training_engine.compute_loss import (
     compute_loss,
     materialize_loss_breakdown,
-    materialize_domain_az_breakdown
+    materialize_domain_az_breakdown,
+    materialize_subnetwork_loss_breakdown
 )
 from training_engine.train_adam import train_adam
 from training_engine.fpi_convergence_tracker import FPIConvergenceTracker
@@ -38,6 +39,9 @@ class TrainingManager:
         self.last_loss_tensors = {}
         self.last_domain_az_tensors = {}
         self.last_domain_az_breakdown = {}
+        self.last_subnetwork_loss_tensors = {}
+        self.last_subnetwork_loss_breakdown = {}
+        self.last_subnetwork_grad_mean = {}
         self.last_nu_fit_metrics = {}
         self.completed_adam_epochs = 0
         self.global_step = 0
@@ -69,6 +73,12 @@ class TrainingManager:
     def get_domain_az_breakdown(self):
         return materialize_domain_az_breakdown(self)
 
+    def get_subnetwork_loss_breakdown(self):
+        return materialize_subnetwork_loss_breakdown(self)
+
+    def get_subnetwork_grad_mean(self):
+        return dict(getattr(self, 'last_subnetwork_grad_mean', {}))
+
     def pretrain_nu_networks(self, domains_data, epochs=None, lr=None):
         return pretrain_nu_networks(self, domains_data, epochs=epochs, lr=lr)
 
@@ -98,4 +108,3 @@ class TrainingManager:
             lr_begin=lr_begin,
             lr_finish=lr_finish
         )
-

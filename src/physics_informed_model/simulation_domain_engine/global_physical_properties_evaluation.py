@@ -88,4 +88,3 @@ def evaluate_global_physical_properties(domains_list, points_tensor):
         "interface_weight": global_interface_weight,
         "sampling_density_multiplier": global_sampling_density
     }
-

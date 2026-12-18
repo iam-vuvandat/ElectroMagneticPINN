@@ -13,4 +13,3 @@ __all__ = [
     "generate_mp4",
     "generate_animations"
 ]
-

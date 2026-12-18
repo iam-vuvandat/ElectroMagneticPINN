@@ -40,4 +40,3 @@ def get_training_points_count(collocation_sampler_instance, domains_data=None):
         "boundary": total_boundary,
         "total": total_points
     }
-

@@ -54,4 +54,3 @@ def forward_nu_network(self, network_key, xy):
     raw_nu = self.nu_networks[actual_key](x_input)
     nu_star = torch.nn.functional.softplus(raw_nu) + 1e-6
     return nu_star
-

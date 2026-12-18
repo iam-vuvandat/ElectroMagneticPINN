@@ -140,4 +140,3 @@ class MaterialDomain:
 
     def evaluate_current_density(self, points_tensor: torch.Tensor) -> torch.Tensor:
         return _evaluate_current_density_module.evaluate_current_density(self, points_tensor)
-

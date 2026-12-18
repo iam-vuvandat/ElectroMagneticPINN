@@ -241,4 +241,3 @@ class FPIConvergenceTracker:
             k: {mk: list(mv) for mk, mv in v.items()}
             for k, v in state.get("history", {}).items()
         }
-

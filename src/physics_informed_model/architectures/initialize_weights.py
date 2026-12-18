@@ -6,4 +6,3 @@ def _initialize_weights(self):
             if isinstance(module, nn.Linear):
                 nn.init.xavier_normal_(module.weight)
                 nn.init.zeros_(module.bias)
-

@@ -199,4 +199,3 @@ def display_simulation_domain(simulation_domain_instance, x_boundaries_tuple=Non
 
     plt.tight_layout()
     plt.show()
-

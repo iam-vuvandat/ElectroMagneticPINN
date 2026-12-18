@@ -68,4 +68,3 @@ class MaxwellPDELoss:
         J_z_star = (J_z * self.L0) / self.H0
         residual = (dHy_dx_star - dHx_dy_star) - J_z_star
         return residual
-

@@ -79,4 +79,3 @@ def build_domain(self):
         self._compute_constant_bh_curve()
 
     return self
-

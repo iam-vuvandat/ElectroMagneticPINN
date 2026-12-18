@@ -166,4 +166,3 @@ class SimulationDomain:
             y_boundaries_tuple=y_boundaries_tuple,
             resolution=resolution
         )
-

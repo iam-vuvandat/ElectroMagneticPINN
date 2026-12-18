@@ -102,6 +102,12 @@ def save_checkpoint(pinn_instance, filepath=None):
         "bn_loss_history": getattr(vis, "bn_loss_history", []) if vis else [],
         "ht_loss_history": getattr(vis, "ht_loss_history", []) if vis else [],
         "bc_loss_history": getattr(vis, "bc_loss_history", []) if vis else [],
+        "weighted_az_loss_history": getattr(vis, "weighted_az_loss_history", []) if vis else [],
+        "weighted_bn_loss_history": getattr(vis, "weighted_bn_loss_history", []) if vis else [],
+        "weighted_ht_loss_history": getattr(vis, "weighted_ht_loss_history", []) if vis else [],
+        "subnetwork_labels": list(getattr(vis, "subnetwork_labels", [])) if vis else [],
+        "subnetwork_loss_history": getattr(vis, "subnetwork_loss_history", {}) if vis else {},
+        "subnetwork_grad_mean_history": getattr(vis, "subnetwork_grad_mean_history", {}) if vis else {},
     }
 
     checkpoint_data = _move_tensors_to_cpu(checkpoint_data)
@@ -110,4 +116,3 @@ def save_checkpoint(pinn_instance, filepath=None):
         pickle.dump(checkpoint_data, f)
 
     print(f"Checkpoint successfully saved to: {path}")
-

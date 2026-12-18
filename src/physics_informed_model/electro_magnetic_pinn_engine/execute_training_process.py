@@ -121,4 +121,3 @@ def execute_training_process(pinn_instance):
 
     if pinn_instance.visualizer_instance:
         pinn_instance.visualizer_instance.generate_animations()
-
