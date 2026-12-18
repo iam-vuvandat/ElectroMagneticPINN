@@ -97,7 +97,7 @@ def main():
     sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
     pinn_model.sampler_config.dynamic_resampling = True
-    pinn_model.sampler_config.resample_interval = 2500
+    pinn_model.sampler_config.resample_interval = 500
 
     pinn_model.visualization_config.active = True
     pinn_model.visualization_config.display_colab_frames = True
@@ -110,7 +110,7 @@ def main():
     pinn_model.visualization_config.b_mag_vmax = None
 
     pinn_model.training_config.enable_linear_warmup_stage = True
-    pinn_model.training_config.enable_nonlinear_adaptation_stage = True
+    pinn_model.training_config.enable_nonlinear_adaptation_stage = False
 
     epochs_warmup_target = 25000
     fpi_iterations = 5
@@ -129,12 +129,12 @@ def main():
     pinn_model.training_config.number_of_adam_epochs = total_adam_epochs
     pinn_model.training_config.linear_warmup_epochs_ratio = epochs_warmup_target / total_adam_epochs
 
-    pinn_model.training_config.adam_learning_rate = 5e-4
-    pinn_model.training_config.adam_eta_min = 5e-5
+    pinn_model.training_config.adam_learning_rate = 3e-4
+    pinn_model.training_config.adam_eta_min = 1e-5
     pinn_model.training_config.fpi_lr_begin = 2.5e-5
     pinn_model.training_config.fpi_lr_finish = 1e-5
     pinn_model.training_config.target_loss_threshold = 1e-6
-    pinn_model.training_config.grad_clip_max_norm = 5.0
+    pinn_model.training_config.grad_clip_max_norm = 2.0
     pinn_model.training_config.max_non_finite_streak = 5
     pinn_model.training_config.adam_log_interval = 100
 
@@ -155,7 +155,7 @@ def main():
     iron_core.physics_config.is_nonlinear = True
 
     iron_core.training_config.pde_weight = 1.0
-    iron_core.training_config.interface_weight = 10.0
+    iron_core.training_config.interface_weight = 1.0
     iron_core.training_config.interface_potential_weight = 1.0
     iron_core.training_config.interface_bn_weight = 1.0
     iron_core.training_config.interface_ht_weight = 1.0
@@ -191,7 +191,7 @@ def main():
     inner_air_hole.physics_config.is_nonlinear = False
 
     inner_air_hole.training_config.pde_weight = 1.0
-    inner_air_hole.training_config.interface_weight = 10.0
+    inner_air_hole.training_config.interface_weight = 1.0
     inner_air_hole.training_config.interface_potential_weight = 1.0
     inner_air_hole.training_config.interface_bn_weight = 1.0
     inner_air_hole.training_config.interface_ht_weight = 1.0
@@ -219,7 +219,7 @@ def main():
         coil_dom.physics_config.is_nonlinear = False
 
         coil_dom.training_config.pde_weight = 1.0
-        coil_dom.training_config.interface_weight = 10.0
+        coil_dom.training_config.interface_weight = 1.0
         coil_dom.training_config.interface_potential_weight = 1.0
         coil_dom.training_config.interface_bn_weight = 1.0
         coil_dom.training_config.interface_ht_weight = 1.0
@@ -238,7 +238,7 @@ def main():
 
     bg_domain = sim_domain.build_background_domain(domain_name="background")
     bg_domain.training_config.pde_weight = 1.0
-    bg_domain.training_config.interface_weight = 10.0
+    bg_domain.training_config.interface_weight = 1.0
     bg_domain.training_config.interface_potential_weight = 1.0
     bg_domain.training_config.interface_bn_weight = 1.0
     bg_domain.training_config.interface_ht_weight = 1.0
