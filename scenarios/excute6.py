@@ -87,14 +87,21 @@ def main():
     pinn_model = ElectroMagneticPINN()
     sim_domain = pinn_model.simulation_domain_engine_instance
 
-    sim_domain.physics_config.auto_scale = True
+    sim_domain.physics_config.auto_scale = False
     sim_domain.physics_config.auto_scale_box_factor = 1.5
     sim_domain.physics_config.auto_scale_field_factor = 1.5
+    sim_domain.physics_config.scale_L0 = 0.020
+    sim_domain.physics_config.scale_H0 = 200000.0
+    sim_domain.physics_config.scale_nu0 = 795774.715459
     sim_domain.physics_config.allow_overlapping_domains = False
+    sim_domain.clear_scale_cache()
+
+    sim_domain.x_boundaries_tuple = (-0.020, 0.020)
+    sim_domain.y_boundaries_tuple = (-0.020, 0.020)
 
     sim_domain.boundary.physics_config.potential_value = 0.0
     sim_domain.boundary.training_config.number_of_boundary_points = 1500
-    sim_domain.boundary.training_config.boundary_loss_weight = 1.0
+    sim_domain.boundary.training_config.boundary_loss_weight = 20.0
 
     pinn_model.sampler_config.dynamic_resampling = True
     pinn_model.sampler_config.resample_interval = 500
@@ -154,11 +161,11 @@ def main():
     iron_core.physics_config.current = 0.0
     iron_core.physics_config.is_nonlinear = True
 
-    iron_core.training_config.pde_weight = 1.0
-    iron_core.training_config.interface_weight = 1.0
-    iron_core.training_config.interface_potential_weight = 1.0
+    iron_core.training_config.pde_weight = 1e5
+    iron_core.training_config.interface_weight = 10.0
+    iron_core.training_config.interface_potential_weight = 10.0
     iron_core.training_config.interface_bn_weight = 1.0
-    iron_core.training_config.interface_ht_weight = 1.0
+    iron_core.training_config.interface_ht_weight = 10.0
     iron_core.training_config.sampling_density_multiplier = 1.0
     iron_core.training_config.number_of_interior_points = 3500
     iron_core.training_config.number_of_surface_points = 4500
@@ -191,8 +198,8 @@ def main():
     inner_air_hole.physics_config.is_nonlinear = False
 
     inner_air_hole.training_config.pde_weight = 1.0
-    inner_air_hole.training_config.interface_weight = 1.0
-    inner_air_hole.training_config.interface_potential_weight = 1.0
+    inner_air_hole.training_config.interface_weight = 10.0
+    inner_air_hole.training_config.interface_potential_weight = 10.0
     inner_air_hole.training_config.interface_bn_weight = 1.0
     inner_air_hole.training_config.interface_ht_weight = 1.0
     inner_air_hole.training_config.sampling_density_multiplier = 1.0
@@ -219,8 +226,8 @@ def main():
         coil_dom.physics_config.is_nonlinear = False
 
         coil_dom.training_config.pde_weight = 1.0
-        coil_dom.training_config.interface_weight = 1.0
-        coil_dom.training_config.interface_potential_weight = 1.0
+        coil_dom.training_config.interface_weight = 10.0
+        coil_dom.training_config.interface_potential_weight = 10.0
         coil_dom.training_config.interface_bn_weight = 1.0
         coil_dom.training_config.interface_ht_weight = 1.0
         coil_dom.training_config.sampling_density_multiplier = 1.0
