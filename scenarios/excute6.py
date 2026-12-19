@@ -100,7 +100,7 @@ def main():
     sim_domain.y_boundaries_tuple = (-0.020, 0.020)
 
     sim_domain.boundary.physics_config.potential_value = 0.0
-    sim_domain.boundary.training_config.number_of_boundary_points = 1500
+    sim_domain.boundary.training_config.number_of_boundary_points = 6000
     sim_domain.boundary.training_config.boundary_loss_weight = 20.0
 
     pinn_model.sampler_config.dynamic_resampling = True
@@ -168,7 +168,7 @@ def main():
     iron_core.training_config.interface_ht_weight = 20.0
     iron_core.training_config.sampling_density_multiplier = 1.0
     iron_core.training_config.number_of_interior_points = 3500
-    iron_core.training_config.number_of_surface_points = 4500
+    iron_core.training_config.number_of_surface_points = 15000
 
     iron_core.network_config.hidden_layers = 4
     iron_core.network_config.hidden_neurons = 64
@@ -204,7 +204,7 @@ def main():
     inner_air_hole.training_config.interface_ht_weight = 2.0
     inner_air_hole.training_config.sampling_density_multiplier = 1.0
     inner_air_hole.training_config.number_of_interior_points = 2000
-    inner_air_hole.training_config.number_of_surface_points = 3000
+    inner_air_hole.training_config.number_of_surface_points = 10000
 
     inner_air_hole.network_config.hidden_layers = 4
     inner_air_hole.network_config.hidden_neurons = 64
@@ -232,7 +232,7 @@ def main():
         coil_dom.training_config.interface_ht_weight = 2.0
         coil_dom.training_config.sampling_density_multiplier = 1.0
         coil_dom.training_config.number_of_interior_points = 400
-        coil_dom.training_config.number_of_surface_points = 800
+        coil_dom.training_config.number_of_surface_points = 4000
 
         coil_dom.network_config.hidden_layers = 3
         coil_dom.network_config.hidden_neurons = 32
