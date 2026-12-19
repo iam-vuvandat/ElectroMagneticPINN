@@ -219,7 +219,15 @@ def compute_loss(training_manager_instance, domains_data):
 
             A_z_star = model.forward_network(net_key, pts)
 
-            if net_key in model.nu_networks:
+            overrides = getattr(model, 'active_nu_star_overrides', None)
+            if overrides and net_key in overrides:
+                nu_star_net = torch.full(
+                    (pts.shape[0], 1),
+                    float(overrides[net_key]),
+                    dtype=pts.dtype,
+                    device=pts.device
+                )
+            elif net_key in model.nu_networks:
                 nu_star_net = model.forward_nu_network(net_key, pts)
             else:
                 nu_star_net = None

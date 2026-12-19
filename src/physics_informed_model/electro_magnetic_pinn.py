@@ -30,6 +30,10 @@ class ElectroMagneticPINN:
             enable_nonlinear_adaptation_stage=True,
             linear_warmup_epochs_ratio=0.3,
 
+            enable_mu_r_continuation=False,
+            mu_r_continuation_start=10.0,
+            mu_r_continuation_ratio=0.5,
+
             adam_learning_rate=1e-3,
             adam_eta_min=1e-6,
             fpi_lr_begin=3e-4,

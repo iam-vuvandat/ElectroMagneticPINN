@@ -1,3 +1,4 @@
+import math
 import time
 import torch
 import torch.optim as optim
@@ -36,7 +37,10 @@ def train_adam(
     resample_fn=None,
     resample_interval=100,
     lr_begin=None,
-    lr_finish=None
+    lr_finish=None,
+    enable_mu_r_continuation=None,
+    mu_r_continuation_start=None,
+    mu_r_continuation_ratio=None
 ):
     model = training_manager_instance.model
     model.train()
@@ -83,11 +87,56 @@ def train_adam(
     window_grad_mean_sum = {nk: torch.tensor(0.0, device=device) for nk in net_keys}
     window_steps = 0
 
+    current_fpi = int(getattr(training_manager_instance, 'current_fpi_step', 0))
+    if enable_mu_r_continuation is None:
+        enable_mu_r_continuation = bool(getattr(t_cfg, 'enable_mu_r_continuation', False)) and (current_fpi == 0)
+    else:
+        enable_mu_r_continuation = bool(enable_mu_r_continuation) and (current_fpi == 0)
+
+    if mu_r_continuation_start is None:
+        mu_r_cont_start = float(getattr(t_cfg, 'mu_r_continuation_start', 10.0))
+    else:
+        mu_r_cont_start = float(mu_r_continuation_start)
+
+    if mu_r_continuation_ratio is None:
+        mu_r_cont_ratio = float(getattr(t_cfg, 'mu_r_continuation_ratio', 0.5))
+    else:
+        mu_r_cont_ratio = float(mu_r_continuation_ratio)
+
+    mu_r_cont_epochs = max(1, int(epochs * max(min(mu_r_cont_ratio, 1.0), 0.0)))
+    cont_targets = {}
+    if enable_mu_r_continuation:
+        sim_domain = pinn.simulation_domain_engine_instance
+        vacuum_nu = 795774.715459
+        nu0_val = float(sim_domain.nu0)
+        for nk, dom in getattr(model, 'domain_map', {}).items():
+            if nk == 'background':
+                continue
+            target_mu_r = float(getattr(dom.physics_config, 'relative_permeability', 1.0))
+            if getattr(dom.physics_config, 'is_nonlinear', False) and target_mu_r > mu_r_cont_start:
+                cont_targets[nk] = (mu_r_cont_start, target_mu_r, vacuum_nu / nu0_val)
+        if cont_targets:
+            target_summary = ", ".join(f"{net_labels.get(nk, nk)}:{v[0]:.2g}->{v[1]:.2g}" for nk, v in cont_targets.items())
+            print(f"Continuous log-scale mu_r continuation enabled over {mu_r_cont_epochs} epochs: [{target_summary}]")
+        else:
+            enable_mu_r_continuation = False
+
     stop_reason = f"completed all {epochs} epochs"
     non_finite_streak = 0
     training_manager_instance.completed_adam_epochs = 0
 
     for epoch in range(epochs):
+        active_mu_r_log = {}
+        if enable_mu_r_continuation:
+            progress = min(float(epoch) / float(max(mu_r_cont_epochs - 1, 1)), 1.0)
+            overrides = {}
+            for nk, (mu_s, mu_t, vac_ratio) in cont_targets.items():
+                curr_mu = math.exp(math.log(max(mu_s, 1e-6)) + progress * (math.log(max(mu_t, 1e-6)) - math.log(max(mu_s, 1e-6))))
+                overrides[nk] = vac_ratio / max(curr_mu, 1e-6)
+                active_mu_r_log[net_labels.get(nk, nk)] = curr_mu
+            model.active_nu_star_overrides = overrides
+        else:
+            model.active_nu_star_overrides = None
         epoch_start_time = time.perf_counter()
         training_manager_instance.global_step += 1
 
@@ -206,8 +255,11 @@ def train_adam(
                 f"{net_labels[nk]}={window_raw_grad_max[nk]:.2e}({100.0 * window_clip_hits[nk] / denom_steps:.0f}%)"
                 for nk in net_keys
             )
+            mu_cont_str = ""
+            if active_mu_r_log:
+                mu_cont_str = " | mu_r_cont[" + ", ".join(f"{k}={v:.2f}" for k, v in active_mu_r_log.items()) + "]"
             print(
-                f"Adam epoch {epoch + 1:05d} | lr = {current_lr:.2e} | total = {current_loss_value:.4e} | "
+                f"Adam epoch {epoch + 1:05d} | lr = {current_lr:.2e}{mu_cont_str} | total = {current_loss_value:.4e} | "
                 f"pde = {bd.get('pde_loss', 0.0):.3e} | "
                 f"interface(Az/Bn/Ht) = {bd.get('interface_Az', 0.0):.2e}/{bd.get('interface_Bn', 0.0):.2e}/{bd.get('interface_Ht', 0.0):.2e} | "
                 f"boundary = {bc_val:.2e} | Az_domains[{az_dom_str}] | "
@@ -263,5 +315,6 @@ def train_adam(
             stop_reason = f"stopped early at epoch {epoch + 1}: total loss ({current_loss_value:.4e}) reached target threshold ({float(target_loss_threshold):.4e})"
             break
 
+    model.active_nu_star_overrides = None
     print(f"Adam optimization finished ({stop_reason}).")
     return domains_data

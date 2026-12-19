@@ -92,7 +92,16 @@ def save_frame(
             By_sub_phys = -grad_sub_star[:, 0:1] * sim_domain.A0
 
             nu_star_net = None
-            if getattr(domain.physics_config, 'is_nonlinear', False):
+            overrides = getattr(model, 'active_nu_star_overrides', None)
+            if overrides and net_key in overrides:
+                nu_star_net = torch.full(
+                    (sub_pts.shape[0], 1),
+                    float(overrides[net_key]),
+                    dtype=sub_pts.dtype,
+                    device=computation_device
+                )
+                nu_dom = (nu_star_net * sim_domain.nu0).detach()
+            elif getattr(domain.physics_config, 'is_nonlinear', False):
                 if hasattr(model, 'nu_networks') and net_key in model.nu_networks:
                     nu_star_net = model.forward_nu_network(net_key, sub_pts)
                     nu_dom = (nu_star_net * sim_domain.nu0).detach()

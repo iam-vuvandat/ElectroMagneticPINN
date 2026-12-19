@@ -143,14 +143,19 @@ class InterfaceLoss:
         Bn_b_star = Bx_b_star * nx + By_b_star * ny
         err_Bn = corner_w * ((Bn_a_star - Bn_b_star) ** 2)
 
-        if hasattr(model, 'nu_networks') and key_a in model.nu_networks:
+        overrides = getattr(model, 'active_nu_star_overrides', None)
+        if overrides and key_a in overrides:
+            nu_a_star = torch.full((pts.shape[0], 1), float(overrides[key_a]), dtype=pts.dtype, device=pts.device)
+        elif hasattr(model, 'nu_networks') and key_a in model.nu_networks:
             nu_a_star = model.forward_nu_network(key_a, pts)
         else:
             B_mag_a_phys = torch.sqrt(Bx_a_star**2 + By_a_star**2 + 1e-12) * (self.H0 / self.nu0)
             nu_a_star = domain_a.evaluate_reluctivity(pts, B_magnitude_tensor=B_mag_a_phys, is_nonlinear=None) / self.nu0
 
         if domain_b is not None and getattr(domain_b, 'domain_name', '') != 'background':
-            if hasattr(model, 'nu_networks') and key_b in model.nu_networks:
+            if overrides and key_b in overrides:
+                nu_b_star = torch.full((pts.shape[0], 1), float(overrides[key_b]), dtype=pts.dtype, device=pts.device)
+            elif hasattr(model, 'nu_networks') and key_b in model.nu_networks:
                 nu_b_star = model.forward_nu_network(key_b, pts)
             else:
                 B_mag_b_phys = torch.sqrt(Bx_b_star**2 + By_b_star**2 + 1e-12) * (self.H0 / self.nu0)

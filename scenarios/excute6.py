@@ -119,6 +119,10 @@ def main():
     pinn_model.training_config.enable_linear_warmup_stage = True
     pinn_model.training_config.enable_nonlinear_adaptation_stage = False
 
+    pinn_model.training_config.enable_mu_r_continuation = True
+    pinn_model.training_config.mu_r_continuation_start = 10.0
+    pinn_model.training_config.mu_r_continuation_ratio = 0.5
+
     epochs_warmup_target = 25000
     fpi_iterations = 5
     epochs_per_fpi = 5000
