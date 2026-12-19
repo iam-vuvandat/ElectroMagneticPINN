@@ -243,7 +243,12 @@ def load_checkpoint(pinn_instance, filepath=None):
 
     tm = pinn_instance.training_manager_instance
     if tm:
-        if checkpoint_data.get("optimizer_adam_state_dict") and tm.optimizer_adam:
+        opts_state = checkpoint_data.get("optimizers_adam_state_dict")
+        if opts_state and getattr(tm, "optimizers_adam", None):
+            for nk, state in opts_state.items():
+                if nk in tm.optimizers_adam:
+                    tm.optimizers_adam[nk].load_state_dict(state)
+        elif checkpoint_data.get("optimizer_adam_state_dict") and getattr(tm, "optimizer_adam", None):
             tm.optimizer_adam.load_state_dict(
                 checkpoint_data["optimizer_adam_state_dict"]
             )

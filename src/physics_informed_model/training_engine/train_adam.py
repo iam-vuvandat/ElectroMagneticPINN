@@ -28,6 +28,54 @@ def _compute_subnetwork_grad_mean_tensor(parameters, device):
     return abs_sum / float(total_numel)
 
 
+def _apply_pcgrad_to_subnetwork(active_losses, sub_params, eps=1e-12):
+    num_tasks = len(active_losses)
+    if num_tasks == 0:
+        return False
+
+    grads_per_task = []
+    for task_idx, loss_t in enumerate(active_losses):
+        retain = task_idx < (num_tasks - 1)
+        g_list = torch.autograd.grad(
+            outputs=loss_t,
+            inputs=sub_params,
+            retain_graph=retain,
+            allow_unused=True
+        )
+        flat_parts = []
+        for g, p in zip(g_list, sub_params):
+            if g is None:
+                flat_parts.append(torch.zeros(p.numel(), device=p.device, dtype=p.dtype))
+            else:
+                flat_parts.append(g.detach().reshape(-1))
+        grads_per_task.append(torch.cat(flat_parts, dim=0))
+
+    if num_tasks > 1:
+        pc_grads = [g.clone() for g in grads_per_task]
+        order = torch.randperm(num_tasks).tolist()
+        for i in range(num_tasks):
+            for j in order:
+                if i == j:
+                    continue
+                g_i = pc_grads[i]
+                g_j = grads_per_task[j]
+                dot_ij = torch.dot(g_i, g_j)
+                if dot_ij.item() < 0.0:
+                    denom = torch.dot(g_j, g_j) + eps
+                    pc_grads[i] = g_i - (dot_ij / denom) * g_j
+        merged_flat = torch.stack(pc_grads, dim=0).sum(dim=0)
+    else:
+        merged_flat = grads_per_task[0]
+
+    offset = 0
+    for p in sub_params:
+        n = p.numel()
+        p.grad = merged_flat[offset:offset + n].view_as(p).clone()
+        offset += n
+
+    return True
+
+
 def train_adam(
     training_manager_instance,
     epochs,
@@ -64,19 +112,23 @@ def train_adam(
         getattr(training_manager_instance, 'target_loss_threshold', None)
     )
 
-    for param_group in training_manager_instance.optimizer_adam.param_groups:
-        param_group['initial_lr'] = base_lr
-        param_group['lr'] = base_lr
-
-    total_iters = max(int(epochs), 1)
-    scheduler_adam = optim.lr_scheduler.CosineAnnealingLR(
-        training_manager_instance.optimizer_adam,
-        T_max=total_iters,
-        eta_min=eta_min
-    )
-
     net_keys = list(model.networks.keys())
     net_labels = build_subnetwork_label_map(model)
+
+    total_iters = max(int(epochs), 1)
+    schedulers_adam = {}
+    for nk in net_keys:
+        opt_k = training_manager_instance.optimizers_adam[nk]
+        for param_group in opt_k.param_groups:
+            param_group['initial_lr'] = base_lr
+            param_group['lr'] = base_lr
+        schedulers_adam[nk] = optim.lr_scheduler.CosineAnnealingLR(
+            opt_k,
+            T_max=total_iters,
+            eta_min=eta_min
+        )
+
+    sub_params_map = {nk: list(model.networks[nk].parameters()) for nk in net_keys}
 
     window_raw_grad_max = {nk: 0.0 for nk in net_keys}
     window_clip_hits = {nk: 0 for nk in net_keys}
@@ -95,10 +147,12 @@ def train_adam(
             domains_data = resample_fn()
             print(f"Adam epoch {epoch + 1:05d} | resampled collocation points")
 
-        training_manager_instance.optimizer_adam.zero_grad(set_to_none=True)
-        loss = training_manager_instance.compute_loss(domains_data)
+        for nk in net_keys:
+            training_manager_instance.optimizers_adam[nk].zero_grad(set_to_none=True)
 
-        if not torch.isfinite(loss):
+        per_domain_components, total_loss_det = training_manager_instance.compute_loss(domains_data)
+
+        if not torch.isfinite(total_loss_det):
             non_finite_streak += 1
             print(
                 f"Adam epoch {epoch + 1:05d} | warning: non-finite loss detected "
@@ -110,12 +164,18 @@ def train_adam(
             continue
         non_finite_streak = 0
 
-        loss.backward()
+        for nk in net_keys:
+            comp_dict = per_domain_components[nk]
+            active_losses = [
+                v for v in comp_dict.values()
+                if v.requires_grad and torch.isfinite(v).item() and v.detach().item() > 0.0
+            ]
+            _apply_pcgrad_to_subnetwork(active_losses, sub_params_map[nk])
 
         window_steps += 1
         step_grad_mean_tensors = {}
-        for nk, sub_net in model.networks.items():
-            sub_params = list(sub_net.parameters())
+        for nk in net_keys:
+            sub_params = sub_params_map[nk]
             grad_mean_t = _compute_subnetwork_grad_mean_tensor(sub_params, device)
             step_grad_mean_tensors[nk] = grad_mean_t
             window_grad_mean_sum[nk] = window_grad_mean_sum[nk] + grad_mean_t
@@ -129,8 +189,9 @@ def train_adam(
             if raw_norm > window_raw_grad_max[nk]:
                 window_raw_grad_max[nk] = raw_norm
 
-        training_manager_instance.optimizer_adam.step()
-        scheduler_adam.step()
+        for nk in net_keys:
+            training_manager_instance.optimizers_adam[nk].step()
+            schedulers_adam[nk].step()
 
         epoch_elapsed = time.perf_counter() - epoch_start_time
         training_manager_instance.completed_adam_epochs = epoch + 1
@@ -163,7 +224,7 @@ def train_adam(
             training_manager_instance.last_subnetwork_grad_mean = sub_grad_mean
         else:
             bd = None
-            current_loss_value = loss.item() if target_loss_threshold is not None else None
+            current_loss_value = total_loss_det.item() if target_loss_threshold is not None else None
 
         if training_manager_instance.visualizer:
             training_manager_instance.visualizer.record_history(
@@ -198,7 +259,7 @@ def train_adam(
                 training_manager_instance.last_subnetwork_grad_mean = sub_grad_mean
 
             bc_val = bd.get('boundary_loss', 0.0)
-            current_lr = training_manager_instance.optimizer_adam.param_groups[0]['lr']
+            current_lr = training_manager_instance.optimizers_adam[net_keys[0]].param_groups[0]['lr'] if net_keys else base_lr
             az_dom_bd = training_manager_instance.get_domain_az_breakdown()
             az_dom_str = ", ".join(f"{k}={v:.2e}" for k, v in az_dom_bd.items())
             denom_steps = max(window_steps, 1)

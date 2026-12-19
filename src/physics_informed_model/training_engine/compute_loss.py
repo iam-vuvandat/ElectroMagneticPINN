@@ -156,6 +156,83 @@ def materialize_subnetwork_norm_ratios(training_manager_instance):
     return ratios
 
 
+def _compute_decoupled_pair_losses(if_eval, key_a, domain_a, key_b, domain_b, pts, precomputed_geom=None):
+    if pts.shape[0] == 0:
+        zero = torch.tensor(0.0, device=pts.device, dtype=pts.dtype)
+        return (zero, zero, zero), (zero, zero, zero), (zero, zero, zero)
+
+    model = if_eval.electro_magnetic_pinn.pinn_architecture_instance
+    if precomputed_geom is not None:
+        nx, ny, tx, ty, corner_w, hx_a_star, hy_a_star, hx_b_star, hy_b_star = precomputed_geom
+    else:
+        nx, ny, tx, ty, corner_w, hx_a_star, hy_a_star, hx_b_star, hy_b_star = if_eval.precompute_pair_geometry(
+            domain_a, domain_b, pts
+        )
+
+    Az_a = model.forward_network(key_a, pts)
+    Az_b = model.forward_network(key_b, pts)
+
+    grad_a = torch.autograd.grad(
+        outputs=Az_a,
+        inputs=pts,
+        grad_outputs=torch.ones_like(Az_a),
+        create_graph=True
+    )[0]
+
+    grad_b = torch.autograd.grad(
+        outputs=Az_b,
+        inputs=pts,
+        grad_outputs=torch.ones_like(Az_b),
+        create_graph=True
+    )[0]
+
+    L0 = if_eval.L0
+    Bx_a_star = grad_a[:, 1:2] * L0
+    By_a_star = -grad_a[:, 0:1] * L0
+    Bx_b_star = grad_b[:, 1:2] * L0
+    By_b_star = -grad_b[:, 0:1] * L0
+
+    Bn_a_star = Bx_a_star * nx + By_a_star * ny
+    Bn_b_star = Bx_b_star * nx + By_b_star * ny
+
+    if hasattr(model, 'nu_networks') and key_a in model.nu_networks:
+        nu_a_star = model.forward_nu_network(key_a, pts)
+    else:
+        B_mag_a_phys = torch.sqrt(Bx_a_star ** 2 + By_a_star ** 2 + 1e-12) * (if_eval.H0 / if_eval.nu0)
+        nu_a_star = domain_a.evaluate_reluctivity(pts, B_magnitude_tensor=B_mag_a_phys, is_nonlinear=None) / if_eval.nu0
+
+    if domain_b is not None and getattr(domain_b, 'domain_name', '') != 'background':
+        if hasattr(model, 'nu_networks') and key_b in model.nu_networks:
+            nu_b_star = model.forward_nu_network(key_b, pts)
+        else:
+            B_mag_b_phys = torch.sqrt(Bx_b_star ** 2 + By_b_star ** 2 + 1e-12) * (if_eval.H0 / if_eval.nu0)
+            nu_b_star = domain_b.evaluate_reluctivity(pts, B_magnitude_tensor=B_mag_b_phys, is_nonlinear=None) / if_eval.nu0
+    else:
+        nu_b_star = torch.ones_like(nu_a_star)
+
+    Hx_a_star = nu_a_star * Bx_a_star - hx_a_star
+    Hy_a_star = nu_a_star * By_a_star - hy_a_star
+    Hx_b_star = nu_b_star * Bx_b_star - hx_b_star
+    Hy_b_star = nu_b_star * By_b_star - hy_b_star
+
+    Ht_a_star = Hx_a_star * tx + Hy_a_star * ty
+    Ht_b_star = Hx_b_star * tx + Hy_b_star * ty
+
+    loss_az_a = torch.mean((Az_a - Az_b.detach()) ** 2)
+    loss_bn_a = torch.mean(corner_w * ((Bn_a_star - Bn_b_star.detach()) ** 2))
+    loss_ht_a = torch.mean(corner_w * ((Ht_a_star - Ht_b_star.detach()) ** 2))
+
+    loss_az_b = torch.mean((Az_b - Az_a.detach()) ** 2)
+    loss_bn_b = torch.mean(corner_w * ((Bn_b_star - Bn_a_star.detach()) ** 2))
+    loss_ht_b = torch.mean(corner_w * ((Ht_b_star - Ht_a_star.detach()) ** 2))
+
+    val_det = loss_az_a.detach()
+    bn_det = loss_bn_a.detach()
+    ht_det = loss_ht_a.detach()
+
+    return (loss_az_a, loss_bn_a, loss_ht_a), (loss_az_b, loss_bn_b, loss_ht_b), (val_det, bn_det, ht_det)
+
+
 def compute_loss(training_manager_instance, domains_data):
     model = training_manager_instance.model
     device = next(model.parameters()).device
@@ -163,11 +240,23 @@ def compute_loss(training_manager_instance, domains_data):
     zero_tensor = (dummy_param * 0.0).sum()
     zero_det = zero_tensor.detach()
 
-    total_pde_tensor = zero_tensor
-    total_az_tensor = zero_tensor
-    total_bn_tensor = zero_tensor
-    total_ht_tensor = zero_tensor
-    total_bc_tensor = zero_tensor
+    net_keys = list(model.networks.keys())
+    per_domain_components = {
+        nk: {
+            "pde": zero_tensor,
+            "az": zero_tensor,
+            "bn": zero_tensor,
+            "ht": zero_tensor,
+            "bc": zero_tensor
+        }
+        for nk in net_keys
+    }
+
+    total_pde_det = zero_det
+    total_az_det = zero_det
+    total_bn_det = zero_det
+    total_ht_det = zero_det
+    total_bc_det = zero_det
 
     raw_pde_sum = zero_det
     raw_bc_sum = zero_det
@@ -176,7 +265,6 @@ def compute_loss(training_manager_instance, domains_data):
     ht_if_sum = zero_det
     weighted_if_sum = zero_det
 
-    net_keys = list(model.networks.keys())
     domain_pde_raw = {nk: zero_det for nk in net_keys}
     domain_pde_weighted = {nk: zero_det for nk in net_keys}
     domain_az_raw_sums = {nk: zero_det for nk in net_keys}
@@ -251,11 +339,13 @@ def compute_loss(training_manager_instance, domains_data):
             loss_pde_domain = torch.mean(res_pde ** 2)
             w_pde = float(getattr(domain.training_config, 'pde_weight', 1.0))
             weighted_pde_domain = w_pde * loss_pde_domain
-            total_pde_tensor = total_pde_tensor + weighted_pde_domain
+
+            per_domain_components[net_key]["pde"] = per_domain_components[net_key]["pde"] + weighted_pde_domain
 
             pde_raw_det = loss_pde_domain.detach()
             pde_w_det = weighted_pde_domain.detach()
             raw_pde_sum = raw_pde_sum + pde_raw_det
+            total_pde_det = total_pde_det + pde_w_det
             if net_key in domain_pde_raw:
                 domain_pde_raw[net_key] = domain_pde_raw[net_key] + pde_raw_det
                 domain_pde_weighted[net_key] = domain_pde_weighted[net_key] + pde_w_det
@@ -274,29 +364,34 @@ def compute_loss(training_manager_instance, domains_data):
                 precomputed_geom = if_eval.precompute_pair_geometry(domain, bg_domain, outer_pts)
                 data["_cached_outer_geom"] = precomputed_geom
 
-            _, val_l, bn_l, ht_l = if_eval._compute_pair_components(
-                key_a=net_key, domain_a=domain, key_b='background', domain_b=bg_domain,
-                pts=outer_pts, precomputed_geom=precomputed_geom
+            (az_a, bn_a, ht_a), (az_b, bn_b, ht_b), (val_det, bn_det, ht_det) = _compute_decoupled_pair_losses(
+                if_eval, net_key, domain, 'background', bg_domain, outer_pts, precomputed_geom=precomputed_geom
             )
             w_if = float(getattr(domain.training_config, 'interface_weight', 1.0))
             w_az = float(getattr(domain.training_config, 'interface_potential_weight', 1.0))
             w_bn = float(getattr(domain.training_config, 'interface_bn_weight', 1.0))
             w_ht = float(getattr(domain.training_config, 'interface_ht_weight', 1.0))
 
-            w_az_term = w_if * w_az * val_l
-            w_bn_term = w_if * w_bn * bn_l
-            w_ht_term = w_if * w_ht * ht_l
+            s_az = w_if * w_az
+            s_bn = w_if * w_bn
+            s_ht = w_if * w_ht
 
-            total_az_tensor = total_az_tensor + w_az_term
-            total_bn_tensor = total_bn_tensor + w_bn_term
-            total_ht_tensor = total_ht_tensor + w_ht_term
+            per_domain_components[net_key]["az"] = per_domain_components[net_key]["az"] + s_az * az_a
+            per_domain_components[net_key]["bn"] = per_domain_components[net_key]["bn"] + s_bn * bn_a
+            per_domain_components[net_key]["ht"] = per_domain_components[net_key]["ht"] + s_ht * ht_a
 
-            val_det = val_l.detach()
-            bn_det = bn_l.detach()
-            ht_det = ht_l.detach()
-            w_az_det = w_az_term.detach()
-            w_bn_det = w_bn_term.detach()
-            w_ht_det = w_ht_term.detach()
+            if 'background' in per_domain_components:
+                per_domain_components['background']["az"] = per_domain_components['background']["az"] + s_az * az_b
+                per_domain_components['background']["bn"] = per_domain_components['background']["bn"] + s_bn * bn_b
+                per_domain_components['background']["ht"] = per_domain_components['background']["ht"] + s_ht * ht_b
+
+            w_az_det = s_az * val_det
+            w_bn_det = s_bn * bn_det
+            w_ht_det = s_ht * ht_det
+
+            total_az_det = total_az_det + w_az_det
+            total_bn_det = total_bn_det + w_bn_det
+            total_ht_det = total_ht_det + w_ht_det
 
             az_if_sum = az_if_sum + val_det
             bn_if_sum = bn_if_sum + bn_det
@@ -331,13 +426,12 @@ def compute_loss(training_manager_instance, domains_data):
 
             key_a = pair_data["key_a"]
             key_b = pair_data["key_b"]
-            _, val_l, bn_l, ht_l = if_eval._compute_pair_components(
-                key_a=key_a, domain_a=pair_data["domain_a"],
-                key_b=key_b, domain_b=pair_data["domain_b"],
-                pts=pts, precomputed_geom=precomputed_geom
-            )
             dom_a = pair_data["domain_a"]
             dom_b = pair_data["domain_b"]
+
+            (az_a, bn_a, ht_a), (az_b, bn_b, ht_b), (val_det, bn_det, ht_det) = _compute_decoupled_pair_losses(
+                if_eval, key_a, dom_a, key_b, dom_b, pts, precomputed_geom=precomputed_geom
+            )
             w_if = 0.5 * (
                 float(getattr(dom_a.training_config, 'interface_weight', 1.0))
                 + float(getattr(dom_b.training_config, 'interface_weight', 1.0))
@@ -355,20 +449,25 @@ def compute_loss(training_manager_instance, domains_data):
                 + float(getattr(dom_b.training_config, 'interface_ht_weight', 1.0))
             )
 
-            w_az_term = w_if * w_az * val_l
-            w_bn_term = w_if * w_bn * bn_l
-            w_ht_term = w_if * w_ht * ht_l
+            s_az = w_if * w_az
+            s_bn = w_if * w_bn
+            s_ht = w_if * w_ht
 
-            total_az_tensor = total_az_tensor + w_az_term
-            total_bn_tensor = total_bn_tensor + w_bn_term
-            total_ht_tensor = total_ht_tensor + w_ht_term
+            per_domain_components[key_a]["az"] = per_domain_components[key_a]["az"] + s_az * az_a
+            per_domain_components[key_a]["bn"] = per_domain_components[key_a]["bn"] + s_bn * bn_a
+            per_domain_components[key_a]["ht"] = per_domain_components[key_a]["ht"] + s_ht * ht_a
 
-            val_det = val_l.detach()
-            bn_det = bn_l.detach()
-            ht_det = ht_l.detach()
-            w_az_det = w_az_term.detach()
-            w_bn_det = w_bn_term.detach()
-            w_ht_det = w_ht_term.detach()
+            per_domain_components[key_b]["az"] = per_domain_components[key_b]["az"] + s_az * az_b
+            per_domain_components[key_b]["bn"] = per_domain_components[key_b]["bn"] + s_bn * bn_b
+            per_domain_components[key_b]["ht"] = per_domain_components[key_b]["ht"] + s_ht * ht_b
+
+            w_az_det = s_az * val_det
+            w_bn_det = s_bn * bn_det
+            w_ht_det = s_ht * ht_det
+
+            total_az_det = total_az_det + w_az_det
+            total_bn_det = total_bn_det + w_bn_det
+            total_ht_det = total_ht_det + w_ht_det
 
             az_if_sum = az_if_sum + val_det
             bn_if_sum = bn_if_sum + bn_det
@@ -410,30 +509,23 @@ def compute_loss(training_manager_instance, domains_data):
             cached_bc_groups, total_bc_count = cached_bc_groups
 
         if total_bc_count > 0:
-            sq_err_sum = zero_tensor
-            per_net_bc_sq = []
+            w_bc = float(getattr(boundary_obj.training_config, 'boundary_loss_weight', 1.0))
+            inv_count = 1.0 / float(total_bc_count)
             for net_key, sub_pts in cached_bc_groups:
                 Az_bc_pred = model.forward_network(net_key, sub_pts)
-                dom_sq_err = torch.sum((Az_bc_pred - pot_val_star) ** 2)
-                sq_err_sum = sq_err_sum + dom_sq_err
-                per_net_bc_sq.append((net_key, dom_sq_err.detach()))
-            raw_bc_loss = sq_err_sum / float(total_bc_count)
-            w_bc = float(getattr(boundary_obj.training_config, 'boundary_loss_weight', 1.0))
-            total_bc_tensor = w_bc * raw_bc_loss
-            raw_bc_sum = raw_bc_loss.detach()
-            for net_key, dom_sq_det in per_net_bc_sq:
-                if net_key in domain_bc_raw:
-                    dom_bc_raw = dom_sq_det / float(total_bc_count)
-                    domain_bc_raw[net_key] = domain_bc_raw[net_key] + dom_bc_raw
-                    domain_bc_weighted[net_key] = domain_bc_weighted[net_key] + (w_bc * dom_bc_raw)
+                dom_bc_raw = torch.sum((Az_bc_pred - pot_val_star) ** 2) * inv_count
+                dom_bc_w = w_bc * dom_bc_raw
+                per_domain_components[net_key]["bc"] = per_domain_components[net_key]["bc"] + dom_bc_w
 
-    total_loss = (
-        total_pde_tensor
-        + total_az_tensor
-        + total_bn_tensor
-        + total_ht_tensor
-        + total_bc_tensor
-    )
+                dom_bc_raw_det = dom_bc_raw.detach()
+                dom_bc_w_det = dom_bc_w.detach()
+                raw_bc_sum = raw_bc_sum + dom_bc_raw_det
+                total_bc_det = total_bc_det + dom_bc_w_det
+                if net_key in domain_bc_raw:
+                    domain_bc_raw[net_key] = domain_bc_raw[net_key] + dom_bc_raw_det
+                    domain_bc_weighted[net_key] = domain_bc_weighted[net_key] + dom_bc_w_det
+
+    total_loss_det = total_pde_det + total_az_det + total_bn_det + total_ht_det + total_bc_det
 
     subnetwork_loss_tensors = {}
     for nk in net_keys:
@@ -462,18 +554,18 @@ def compute_loss(training_manager_instance, domains_data):
     training_manager_instance.last_subnetwork_loss_tensors = subnetwork_loss_tensors
     training_manager_instance.last_subnetwork_norm_ratio_tensors = domain_norm_ratios
     training_manager_instance.last_loss_tensors = {
-        "pde_loss": total_pde_tensor.detach(),
+        "pde_loss": total_pde_det,
         "interface_Az": az_if_sum,
         "interface_Bn": bn_if_sum,
         "interface_Ht": ht_if_sum,
-        "boundary_loss": total_bc_tensor.detach(),
+        "boundary_loss": total_bc_det,
         "weighted_interface": weighted_if_sum,
-        "total": total_loss.detach(),
-        "weighted_az": total_az_tensor.detach(),
-        "weighted_bn": total_bn_tensor.detach(),
-        "weighted_ht": total_ht_tensor.detach(),
+        "total": total_loss_det,
+        "weighted_az": total_az_det,
+        "weighted_bn": total_bn_det,
+        "weighted_ht": total_ht_det,
         "raw_pde_loss": raw_pde_sum,
         "raw_bc_loss": raw_bc_sum
     }
 
-    return total_loss
+    return per_domain_components, total_loss_det

@@ -70,12 +70,19 @@ def save_checkpoint(pinn_instance, filepath=None):
     vis = pinn_instance.visualizer_instance
     boundary_obj = getattr(sim, "boundary", None) if sim else None
 
+    optimizers_adam_state_dict = None
+    if tm and getattr(tm, "optimizers_adam", None):
+        optimizers_adam_state_dict = {
+            nk: opt.state_dict() for nk, opt in tm.optimizers_adam.items()
+        }
+
     checkpoint_data = {
         "checkpoint_format_version": 2,
         "model_state_dict": arch.state_dict() if arch else None,
         "optimizer_adam_state_dict": (
-            tm.optimizer_adam.state_dict() if tm and tm.optimizer_adam else None
+            tm.optimizer_adam.state_dict() if tm and getattr(tm, "optimizer_adam", None) else None
         ),
+        "optimizers_adam_state_dict": optimizers_adam_state_dict,
         "fpi_tracker_state_dict": (
             tm.fpi_tracker.state_dict()
             if tm and getattr(tm, "fpi_tracker", None)

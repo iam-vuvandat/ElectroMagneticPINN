@@ -24,11 +24,11 @@ class TrainingManager:
 
         model = self.electro_magnetic_pinn.pinn_architecture_instance
 
-        self.optimizer_adam = optim.Adam(
-            model.networks.parameters(),
-            lr=self.base_learning_rate_adam,
-            fused=True
-        )
+        self.optimizers_adam = {
+            nk: optim.Adam(sub_net.parameters(), lr=self.base_learning_rate_adam, fused=True)
+            for nk, sub_net in model.networks.items()
+        }
+        self.optimizer_adam = None
 
         fpi_eval_pts = int(getattr(t_cfg, 'fpi_eval_points_per_domain', 2000))
         self.fpi_tracker = FPIConvergenceTracker(
