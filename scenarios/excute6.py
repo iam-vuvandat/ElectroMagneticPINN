@@ -161,7 +161,7 @@ def main():
     iron_core.physics_config.current = 0.0
     iron_core.physics_config.is_nonlinear = True
 
-    iron_core.training_config.pde_weight = 1e6
+    iron_core.training_config.pde_weight = 100.0
     iron_core.training_config.interface_weight = 50.0
     iron_core.training_config.interface_potential_weight = 20.0
     iron_core.training_config.interface_bn_weight = 2.0
@@ -197,7 +197,7 @@ def main():
     inner_air_hole.physics_config.current = 0.0
     inner_air_hole.physics_config.is_nonlinear = False
 
-    inner_air_hole.training_config.pde_weight = 1.0
+    inner_air_hole.training_config.pde_weight = 0.01
     inner_air_hole.training_config.interface_weight = 50.0
     inner_air_hole.training_config.interface_potential_weight = 20.0
     inner_air_hole.training_config.interface_bn_weight = 2.0
@@ -225,7 +225,7 @@ def main():
         coil_dom.physics_config.current = c_current
         coil_dom.physics_config.is_nonlinear = False
 
-        coil_dom.training_config.pde_weight = 1.0
+        coil_dom.training_config.pde_weight = 0.01
         coil_dom.training_config.interface_weight = 50.0
         coil_dom.training_config.interface_potential_weight = 20.0
         coil_dom.training_config.interface_bn_weight = 2.0
@@ -244,7 +244,7 @@ def main():
         print(f"Domain '{c_name}' section area: {coil_dom.section_area:.6e} m^2, current density Jz: {coil_dom.current_density:.6e} A/m^2.")
 
     bg_domain = sim_domain.build_background_domain(domain_name="background")
-    bg_domain.training_config.pde_weight = 1.0
+    bg_domain.training_config.pde_weight = 0.01
     bg_domain.training_config.interface_weight = 1.0
     bg_domain.training_config.interface_potential_weight = 1.0
     bg_domain.training_config.interface_bn_weight = 1.0
