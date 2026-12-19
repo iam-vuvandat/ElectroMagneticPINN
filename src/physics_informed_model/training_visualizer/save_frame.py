@@ -29,7 +29,8 @@ def save_frame(
     loss_breakdown=None,
     fpi_step=None,
     subnetwork_loss_breakdown=None,
-    subnetwork_grad_mean=None
+    subnetwork_grad_mean=None,
+    subnetwork_norm_ratios=None
 ):
     tm = getattr(visualizer_instance.electro_magnetic_pinn, 'training_manager_instance', None)
     if loss_breakdown is None and tm is not None:
@@ -40,6 +41,8 @@ def save_frame(
         subnetwork_loss_breakdown = getattr(tm, 'last_subnetwork_loss_breakdown', {})
     if subnetwork_grad_mean is None and tm is not None:
         subnetwork_grad_mean = getattr(tm, 'last_subnetwork_grad_mean', {})
+    if subnetwork_norm_ratios is None and tm is not None:
+        subnetwork_norm_ratios = getattr(tm, 'last_subnetwork_norm_ratios', {})
     if fpi_step is None:
         fpi_step = getattr(tm, 'current_fpi_step', 0) if tm is not None else 0
 
@@ -49,7 +52,8 @@ def save_frame(
             loss_value,
             loss_breakdown=loss_breakdown,
             subnetwork_loss_breakdown=subnetwork_loss_breakdown,
-            subnetwork_grad_mean=subnetwork_grad_mean
+            subnetwork_grad_mean=subnetwork_grad_mean,
+            subnetwork_norm_ratios=subnetwork_norm_ratios
         )
 
     model = visualizer_instance.electro_magnetic_pinn.pinn_architecture_instance
@@ -201,7 +205,12 @@ def save_frame(
     total_rows = 4 + extra_rows
     fig_height = 5 * total_rows
 
-    fig, axs = plt.subplots(total_rows, 4, figsize=(24, fig_height))
+    fig = plt.figure(figsize=(28, fig_height))
+    gs = fig.add_gridspec(total_rows, 12)
+    axs = [
+        [fig.add_subplot(gs[r, c * 3:(c + 1) * 3]) for c in range(4)]
+        for r in range(4)
+    ]
     n_levels = getattr(vis_cfg, 'contour_levels', 60)
 
     def draw_domain_outlines(ax_target, color='#111111', linestyle='-', linewidth=1.0, alpha=0.85):
@@ -224,7 +233,7 @@ def save_frame(
                                 color=color, linestyle=linestyle, linewidth=linewidth, alpha=alpha, zorder=5
                             )
 
-    ax_pts = axs[0, 0]
+    ax_pts = axs[0][0]
     ax_pts.set_title("Collocation points", fontsize=11, fontweight='bold')
     point_color = '#000000'
 
@@ -271,26 +280,26 @@ def save_frame(
         norm_res = Normalize(vmin=res_min, vmax=res_max, clip=True)
 
     res_abs = np.clip(np.abs(residual_numpy), res_min, res_max)
-    contour_res = axs[0, 1].contourf(
+    contour_res = axs[0][1].contourf(
         visualizer_instance.X_grid, visualizer_instance.Y_grid, res_abs,
         levels=levels_res, cmap=base_cmap, norm=norm_res
     )
     cbar_res = fig.colorbar(
         contour_res,
-        ax=axs[0, 1],
+        ax=axs[0][1],
         ticks=disc_levels if (res_scale_mode == 'log' and disc_levels is not None) else None
     )
     if res_scale_mode == 'log':
         cbar_res.ax.set_yscale('log')
     cbar_res.set_label("Residual Magnitude", fontsize=9)
-    draw_domain_outlines(axs[0, 1], color='#FFFFFF', linestyle='--', linewidth=0.7, alpha=0.5)
-    axs[0, 1].set_title("PDE residual map", fontsize=11, fontweight='bold')
-    axs[0, 1].set_aspect('equal')
+    draw_domain_outlines(axs[0][1], color='#FFFFFF', linestyle='--', linewidth=0.7, alpha=0.5)
+    axs[0][1].set_title("PDE residual map", fontsize=11, fontweight='bold')
+    axs[0][1].set_aspect('equal')
 
     steps = visualizer_instance.epoch_history
     marker_kw = {'marker': 'o', 'markersize': 3} if len(steps) == 1 else {}
 
-    ax_loss = axs[0, 2]
+    ax_loss = axs[0][2]
     ax_loss.plot(steps, visualizer_instance.pde_loss_history, label="PDE loss", linewidth=1.2, **marker_kw)
     ax_loss.plot(steps, visualizer_instance.az_loss_history, label=r"$A_z$ loss", linewidth=1.2, **marker_kw)
     ax_loss.plot(steps, visualizer_instance.bn_loss_history, label=r"$B_n$ loss", linewidth=1.2, **marker_kw)
@@ -303,7 +312,7 @@ def save_frame(
     ax_loss.grid(True, which="both", ls="--", alpha=0.25)
     ax_loss.legend(loc="upper right", fontsize=8.5)
 
-    ax_tot = axs[0, 3]
+    ax_tot = axs[0][3]
     ax_tot.plot(steps, visualizer_instance.loss_history, label="Total loss", color="#111111", linewidth=1.4, **marker_kw)
     ax_tot.set_yscale('log')
     ax_tot.set_title("Total loss history", fontsize=11, fontweight='bold')
@@ -350,10 +359,10 @@ def save_frame(
         ax_target.set_title(title_str, fontsize=11, fontweight='bold')
         ax_target.set_aspect('equal')
 
-    plot_scatter_loss_map(axs[1, 0], bc_coords_np, err_bc_all, r"Boundary loss map", r"$(A_{z}^* - A_{z,\mathrm{bc}}^*)^2$")
-    plot_scatter_loss_map(axs[1, 1], if_coords_all, err_az_all, r"$A_z$ interface loss map", r"$(A_{z,a}^* - A_{z,b}^*)^2$")
-    plot_scatter_loss_map(axs[1, 2], if_coords_all, err_bn_all, r"$B_n$ interface loss map", r"$w_c (B_{n,a}^* - B_{n,b}^*)^2$")
-    plot_scatter_loss_map(axs[1, 3], if_coords_all, err_ht_all, r"$H_t$ interface loss map", r"$w_c (\Delta H_t^*)^2$")
+    plot_scatter_loss_map(axs[1][0], bc_coords_np, err_bc_all, r"Boundary loss map", r"$(A_{z}^* - A_{z,\mathrm{bc}}^*)^2$")
+    plot_scatter_loss_map(axs[1][1], if_coords_all, err_az_all, r"$A_z$ interface loss map", r"$(A_{z,a}^* - A_{z,b}^*)^2$")
+    plot_scatter_loss_map(axs[1][2], if_coords_all, err_bn_all, r"$B_n$ interface loss map", r"$w_c (B_{n,a}^* - B_{n,b}^*)^2$")
+    plot_scatter_loss_map(axs[1][3], if_coords_all, err_ht_all, r"$H_t$ interface loss map", r"$w_c (\Delta H_t^*)^2$")
 
     mur_min = vis_cfg.mur_vmin if vis_cfg.mur_vmin is not None else 0.0
     mur_max = vis_cfg.mur_vmax if vis_cfg.mur_vmax is not None else 3000.0
@@ -370,14 +379,14 @@ def save_frame(
         levels_mur = np.linspace(mur_min, mur_max, n_levels)
         lbl_mur = r"$\mu_r$ (Linear Scale: 0 - 3000)"
 
-    contour_mur = axs[2, 0].contourf(
+    contour_mur = axs[2][0].contourf(
         visualizer_instance.X_grid, visualizer_instance.Y_grid, mu_r_clamped, levels=levels_mur,
         cmap=vis_cfg.mur_cmap, norm=norm_mur
     )
-    fig.colorbar(contour_mur, ax=axs[2, 0], label=lbl_mur)
-    draw_domain_outlines(axs[2, 0], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
-    axs[2, 0].set_title("Permeability map", fontsize=11, fontweight='bold')
-    axs[2, 0].set_aspect('equal')
+    fig.colorbar(contour_mur, ax=axs[2][0], label=lbl_mur)
+    draw_domain_outlines(axs[2][0], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
+    axs[2][0].set_title("Permeability map", fontsize=11, fontweight='bold')
+    axs[2][0].set_aspect('equal')
 
     az_min = float(vis_cfg.az_vmin) if getattr(vis_cfg, 'az_vmin', None) is not None else float(np.min(A_z_numpy))
     az_max = float(vis_cfg.az_vmax) if getattr(vis_cfg, 'az_vmax', None) is not None else float(np.max(A_z_numpy))
@@ -392,14 +401,14 @@ def save_frame(
         levels_az = np.linspace(az_min, az_max, n_levels) if az_min != az_max else n_levels
         norm_az = Normalize(vmin=az_min, vmax=az_max)
 
-    contour_az = axs[2, 1].contourf(
+    contour_az = axs[2][1].contourf(
         visualizer_instance.X_grid, visualizer_instance.Y_grid, A_z_clamped, levels=levels_az,
         cmap=vis_cfg.az_cmap, norm=norm_az
     )
-    fig.colorbar(contour_az, ax=axs[2, 1], label=r"$A_z$ (Wb/m)")
-    draw_domain_outlines(axs[2, 1], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
-    axs[2, 1].set_title(r"Az map", fontsize=11, fontweight='bold')
-    axs[2, 1].set_aspect('equal')
+    fig.colorbar(contour_az, ax=axs[2][1], label=r"$A_z$ (Wb/m)")
+    draw_domain_outlines(axs[2][1], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
+    axs[2][1].set_title(r"Az map", fontsize=11, fontweight='bold')
+    axs[2][1].set_aspect('equal')
 
     b_unit = getattr(vis_cfg, 'b_mag_unit', 'Tesla')
     b_scale = 1000.0 if b_unit == "mTesla" else 1.0
@@ -427,32 +436,32 @@ def save_frame(
         levels_b = np.linspace(b_min, b_max, n_levels)
         norm_b = Normalize(vmin=b_min, vmax=b_max)
 
-    contour_b = axs[2, 2].contourf(
+    contour_b = axs[2][2].contourf(
         visualizer_instance.X_grid, visualizer_instance.Y_grid, b_mag_clamped, levels=levels_b,
         cmap=cmap_b, norm=norm_b
     )
-    fig.colorbar(contour_b, ax=axs[2, 2], label=f"|B| ({unit_str})")
-    draw_domain_outlines(axs[2, 2], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
-    axs[2, 2].set_title(r"|B| map", fontsize=11, fontweight='bold')
-    axs[2, 2].set_aspect('equal')
+    fig.colorbar(contour_b, ax=axs[2][2], label=f"|B| ({unit_str})")
+    draw_domain_outlines(axs[2][2], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
+    axs[2][2].set_title(r"|B| map", fontsize=11, fontweight='bold')
+    axs[2][2].set_aspect('equal')
 
-    contour_b_bg = axs[2, 3].contourf(
+    contour_b_bg = axs[2][3].contourf(
         visualizer_instance.X_grid, visualizer_instance.Y_grid, b_mag_clamped, levels=levels_b,
         cmap=cmap_b, norm=norm_b, alpha=0.3
     )
-    fig.colorbar(contour_b_bg, ax=axs[2, 3], label=f"|B| ({unit_str})")
+    fig.colorbar(contour_b_bg, ax=axs[2][3], label=f"|B| ({unit_str})")
     step = max(1, visualizer_instance.resolution // 20)
     B_sub = np.maximum(B_mag_numpy[::step, ::step], 1e-12)
-    axs[2, 3].quiver(
+    axs[2][3].quiver(
         visualizer_instance.X_grid[::step, ::step], visualizer_instance.Y_grid[::step, ::step],
         B_x_numpy[::step, ::step] / B_sub, B_y_numpy[::step, ::step] / B_sub,
         scale=30.0, color='black', pivot='mid'
     )
-    draw_domain_outlines(axs[2, 3], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
-    axs[2, 3].set_title("B vector map", fontsize=11, fontweight='bold')
-    axs[2, 3].set_aspect('equal')
+    draw_domain_outlines(axs[2][3], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
+    axs[2][3].set_title("B vector map", fontsize=11, fontweight='bold')
+    axs[2][3].set_aspect('equal')
 
-    ax_wcomp = axs[3, 0]
+    ax_wcomp = axs[3][0]
     w_az_hist = getattr(visualizer_instance, 'weighted_az_loss_history', [])
     w_bn_hist = getattr(visualizer_instance, 'weighted_bn_loss_history', [])
     w_ht_hist = getattr(visualizer_instance, 'weighted_ht_loss_history', [])
@@ -479,8 +488,9 @@ def save_frame(
 
     sub_loss_hist = getattr(visualizer_instance, 'subnetwork_loss_history', {})
     sub_grad_hist = getattr(visualizer_instance, 'subnetwork_grad_mean_history', {})
+    sub_ratio_hist = getattr(visualizer_instance, 'subnetwork_norm_ratio_history', {})
 
-    ax_sub_tot = axs[3, 1]
+    ax_sub_tot = axs[3][1]
     for s_idx, lbl in enumerate(subnet_labels):
         vals = sub_loss_hist.get(lbl, {}).get("total", [])
         if len(vals) == len(steps) and len(vals) > 0:
@@ -499,7 +509,7 @@ def save_frame(
     if num_subnets > 0:
         ax_sub_tot.legend(loc="upper right", fontsize=8.0, ncol=1 if num_subnets <= 5 else 2)
 
-    ax_sub_pde = axs[3, 2]
+    ax_sub_pde = axs[3][2]
     for s_idx, lbl in enumerate(subnet_labels):
         vals = sub_loss_hist.get(lbl, {}).get("raw_pde", [])
         if len(vals) == len(steps) and len(vals) > 0:
@@ -518,7 +528,7 @@ def save_frame(
     if num_subnets > 0:
         ax_sub_pde.legend(loc="upper right", fontsize=8.0, ncol=1 if num_subnets <= 5 else 2)
 
-    ax_sub_grad = axs[3, 3]
+    ax_sub_grad = axs[3][3]
     for s_idx, lbl in enumerate(subnet_labels):
         vals = sub_grad_hist.get(lbl, [])
         if len(vals) == len(steps) and len(vals) > 0:
@@ -539,11 +549,10 @@ def save_frame(
 
     for s_idx, lbl in enumerate(subnet_labels):
         row_idx = 4 + (s_idx // 2)
-        col_loss = (s_idx % 2) * 2
-        col_grad = col_loss + 1
+        base_col = (s_idx % 2) * 6
         dom_color = _get_subnetwork_color(s_idx, num_subnets)
 
-        ax_dl = axs[row_idx, col_loss]
+        ax_dl = fig.add_subplot(gs[row_idx, base_col:base_col + 2])
         s_entry = sub_loss_hist.get(lbl, {})
         tot_vals = s_entry.get("total", [])
         if len(tot_vals) == len(steps) and len(tot_vals) > 0:
@@ -570,13 +579,13 @@ def save_frame(
                 )
 
         ax_dl.set_yscale('log')
-        ax_dl.set_title(f"[{lbl}] Loss components", fontsize=11, fontweight='bold')
+        ax_dl.set_title(f"[{lbl}] Loss components", fontsize=10.5, fontweight='bold')
         ax_dl.set_xlabel("Step")
         ax_dl.set_ylabel("Loss")
         ax_dl.grid(True, which="both", ls="--", alpha=0.25)
-        ax_dl.legend(loc="upper right", fontsize=7.5, ncol=2)
+        ax_dl.legend(loc="upper right", fontsize=7.0, ncol=2)
 
-        ax_dg = axs[row_idx, col_grad]
+        ax_dg = fig.add_subplot(gs[row_idx, base_col + 2:base_col + 4])
         g_vals = sub_grad_hist.get(lbl, [])
         if len(g_vals) == len(steps) and len(g_vals) > 0:
             last_g = g_vals[-1]
@@ -588,17 +597,43 @@ def save_frame(
                 **marker_kw
             )
         ax_dg.set_yscale('log')
-        ax_dg.set_title(f"[{lbl}] Mean gradient", fontsize=11, fontweight='bold')
+        ax_dg.set_title(f"[{lbl}] Mean gradient", fontsize=10.5, fontweight='bold')
         ax_dg.set_xlabel("Step")
         ax_dg.set_ylabel("Mean |grad|")
         ax_dg.grid(True, which="both", ls="--", alpha=0.25)
         if len(g_vals) > 0:
-            ax_dg.legend(loc="upper right", fontsize=8.5)
+            ax_dg.legend(loc="upper right", fontsize=8.0)
 
-    if num_subnets % 2 == 1:
-        last_row = 4 + extra_rows - 1
-        axs[last_row, 2].axis('off')
-        axs[last_row, 3].axis('off')
+        ax_dr = fig.add_subplot(gs[row_idx, base_col + 4:base_col + 6])
+        r_entry = sub_ratio_hist.get(lbl, {})
+        ratio_specs = [
+            ("az_ratio", r"$\max|A_z^*|$", "#ff7f0e"),
+            ("b_ratio", r"$\max|B^*|$", "#1f77b4"),
+            ("h_ratio", r"$\max|H^*|$", "#d62728"),
+            ("nu_ratio", r"$\max(\nu^*)$", "#2ca02c"),
+        ]
+        plotted_r = False
+        for rk, r_label, r_color in ratio_specs:
+            vals = r_entry.get(rk, [])
+            if len(vals) == len(steps) and len(vals) > 0 and max(vals) > 1e-15:
+                last_r_val = vals[-1]
+                ax_dr.plot(
+                    steps, vals,
+                    label=f"{r_label}={last_r_val:.2g}",
+                    color=r_color,
+                    linewidth=1.2,
+                    **marker_kw
+                )
+                plotted_r = True
+        ax_dr.axhline(1.0, color="#222222", linestyle="--", linewidth=1.0, alpha=0.75, label="ref=1")
+        ax_dr.axhline(10.0, color="#b22222", linestyle=":", linewidth=1.0, alpha=0.75, label="ref=10")
+        ax_dr.set_yscale('log')
+        ax_dr.set_title(f"[{lbl}] Normalized ratios", fontsize=10.5, fontweight='bold')
+        ax_dr.set_xlabel("Step")
+        ax_dr.set_ylabel("max(|q|) / q0")
+        ax_dr.grid(True, which="both", ls="--", alpha=0.25)
+        if plotted_r:
+            ax_dr.legend(loc="upper right", fontsize=6.8, ncol=2)
 
     fig.suptitle(f"Training process: Step {epoch}; FPI step {fpi_step}", fontsize=16)
     top_rect = max(0.95, 1.0 - 0.65 / float(fig_height))

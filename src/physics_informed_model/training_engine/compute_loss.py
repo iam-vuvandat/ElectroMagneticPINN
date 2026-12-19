@@ -16,6 +16,13 @@ SUBNETWORK_LOSS_KEYS = (
     "raw_bc"
 )
 
+SUBNETWORK_RATIO_KEYS = (
+    "az_ratio",
+    "b_ratio",
+    "h_ratio",
+    "nu_ratio"
+)
+
 
 def build_subnetwork_label_map(model):
     if model is None or not hasattr(model, 'networks'):
@@ -116,6 +123,39 @@ def materialize_subnetwork_loss_breakdown(training_manager_instance):
     return breakdown
 
 
+def materialize_subnetwork_norm_ratios(training_manager_instance):
+    ratio_tensors = getattr(training_manager_instance, 'last_subnetwork_norm_ratio_tensors', None)
+    if not ratio_tensors:
+        return getattr(training_manager_instance, 'last_subnetwork_norm_ratios', {})
+
+    model = getattr(training_manager_instance, 'model', None)
+    label_map = build_subnetwork_label_map(model)
+
+    net_keys = list(ratio_tensors.keys())
+    flat_tensors = []
+    for nk in net_keys:
+        entry = ratio_tensors[nk]
+        for rk in SUBNETWORK_RATIO_KEYS:
+            flat_tensors.append(entry[rk])
+
+    if not flat_tensors:
+        return {}
+
+    flat_vals = torch.stack(flat_tensors).tolist()
+    num_metrics = len(SUBNETWORK_RATIO_KEYS)
+    ratios = {}
+    for idx, nk in enumerate(net_keys):
+        offset = idx * num_metrics
+        label = label_map.get(nk, nk)
+        ratios[label] = {
+            rk: flat_vals[offset + m_idx]
+            for m_idx, rk in enumerate(SUBNETWORK_RATIO_KEYS)
+        }
+
+    training_manager_instance.last_subnetwork_norm_ratios = ratios
+    return ratios
+
+
 def compute_loss(training_manager_instance, domains_data):
     model = training_manager_instance.model
     device = next(model.parameters()).device
@@ -147,6 +187,10 @@ def compute_loss(training_manager_instance, domains_data):
     domain_ht_weighted = {nk: zero_det for nk in net_keys}
     domain_bc_raw = {nk: zero_det for nk in net_keys}
     domain_bc_weighted = {nk: zero_det for nk in net_keys}
+    domain_norm_ratios = {
+        nk: {rk: zero_det for rk in SUBNETWORK_RATIO_KEYS}
+        for nk in net_keys
+    }
 
     domains_dict = domains_data.get("domains", domains_data)
     shared_dict = domains_data.get("shared_interfaces", {})
@@ -195,6 +239,14 @@ def compute_loss(training_manager_instance, domains_data):
             res_pde = pde_eval.compute_linear_pde_residual(
                 xy=pts, A_z_star=A_z_star, nu_phys=nu_phys, J_z=jz, H_cx=hx, H_cy=hy, nu_star_net=nu_star_net
             )
+
+            last_r = getattr(pde_eval, "last_ratios", None)
+            if last_r is not None and net_key in domain_norm_ratios:
+                for rk in SUBNETWORK_RATIO_KEYS:
+                    if rk in last_r:
+                        domain_norm_ratios[net_key][rk] = torch.maximum(
+                            domain_norm_ratios[net_key][rk], last_r[rk].detach()
+                        )
 
             loss_pde_domain = torch.mean(res_pde ** 2)
             w_pde = float(getattr(domain.training_config, 'pde_weight', 1.0))
@@ -408,6 +460,7 @@ def compute_loss(training_manager_instance, domains_data):
 
     training_manager_instance.last_domain_az_tensors = domain_az_raw_sums
     training_manager_instance.last_subnetwork_loss_tensors = subnetwork_loss_tensors
+    training_manager_instance.last_subnetwork_norm_ratio_tensors = domain_norm_ratios
     training_manager_instance.last_loss_tensors = {
         "pde_loss": total_pde_tensor.detach(),
         "interface_Az": az_if_sum,

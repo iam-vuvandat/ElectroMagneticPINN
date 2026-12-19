@@ -4,6 +4,7 @@ import numpy as np
 
 from training_engine.compute_loss import (
     SUBNETWORK_LOSS_KEYS,
+    SUBNETWORK_RATIO_KEYS,
     build_subnetwork_label_map
 )
 from training_visualizer.save_frame import save_frame
@@ -40,6 +41,7 @@ class TrainingVisualizer:
         self.subnetwork_labels = []
         self.subnetwork_loss_history = {}
         self.subnetwork_grad_mean_history = {}
+        self.subnetwork_norm_ratio_history = {}
 
         model = getattr(self.electro_magnetic_pinn, 'pinn_architecture_instance', None)
         for lbl in build_subnetwork_label_map(model).values():
@@ -69,6 +71,14 @@ class TrainingVisualizer:
                     self.subnetwork_loss_history[label][mk] = [1e-16] * pad_len
         if label not in self.subnetwork_grad_mean_history:
             self.subnetwork_grad_mean_history[label] = [1e-16] * pad_len
+        if label not in self.subnetwork_norm_ratio_history:
+            self.subnetwork_norm_ratio_history[label] = {
+                rk: [1e-16] * pad_len for rk in SUBNETWORK_RATIO_KEYS
+            }
+        else:
+            for rk in SUBNETWORK_RATIO_KEYS:
+                if rk not in self.subnetwork_norm_ratio_history[label]:
+                    self.subnetwork_norm_ratio_history[label][rk] = [1e-16] * pad_len
 
     def record_history(
         self,
@@ -76,7 +86,8 @@ class TrainingVisualizer:
         loss_value,
         loss_breakdown=None,
         subnetwork_loss_breakdown=None,
-        subnetwork_grad_mean=None
+        subnetwork_grad_mean=None,
+        subnetwork_norm_ratios=None
     ):
         tm = getattr(self.electro_magnetic_pinn, 'training_manager_instance', None)
         if loss_breakdown is None:
@@ -91,6 +102,10 @@ class TrainingVisualizer:
             subnetwork_grad_mean = getattr(tm, 'last_subnetwork_grad_mean', {})
         if subnetwork_grad_mean is None:
             subnetwork_grad_mean = {}
+        if subnetwork_norm_ratios is None and tm is not None:
+            subnetwork_norm_ratios = getattr(tm, 'last_subnetwork_norm_ratios', {})
+        if subnetwork_norm_ratios is None:
+            subnetwork_norm_ratios = {}
 
         prev_len = len(self.epoch_history)
 
@@ -122,6 +137,8 @@ class TrainingVisualizer:
             self._ensure_subnetwork_slot(lbl, pad_len=prev_len)
         for lbl in subnetwork_grad_mean.keys():
             self._ensure_subnetwork_slot(lbl, pad_len=prev_len)
+        for lbl in subnetwork_norm_ratios.keys():
+            self._ensure_subnetwork_slot(lbl, pad_len=prev_len)
 
         for lbl in self.subnetwork_labels:
             s_entry = subnetwork_loss_breakdown.get(lbl, {})
@@ -131,6 +148,11 @@ class TrainingVisualizer:
             gm_val = max(float(subnetwork_grad_mean.get(lbl, 1e-16)), 1e-16)
             self.subnetwork_grad_mean_history[lbl].append(gm_val)
 
+            r_entry = subnetwork_norm_ratios.get(lbl, {})
+            r_hist = self.subnetwork_norm_ratio_history[lbl]
+            for rk in SUBNETWORK_RATIO_KEYS:
+                r_hist[rk].append(max(float(r_entry.get(rk, 1e-16)), 1e-16))
+
     def save_frame(
         self,
         epoch,
@@ -139,7 +161,8 @@ class TrainingVisualizer:
         loss_breakdown=None,
         fpi_step=None,
         subnetwork_loss_breakdown=None,
-        subnetwork_grad_mean=None
+        subnetwork_grad_mean=None,
+        subnetwork_norm_ratios=None
     ):
         return save_frame(
             self,
@@ -149,7 +172,8 @@ class TrainingVisualizer:
             loss_breakdown=loss_breakdown,
             fpi_step=fpi_step,
             subnetwork_loss_breakdown=subnetwork_loss_breakdown,
-            subnetwork_grad_mean=subnetwork_grad_mean
+            subnetwork_grad_mean=subnetwork_grad_mean,
+            subnetwork_norm_ratios=subnetwork_norm_ratios
         )
 
     def generate_gif(self):

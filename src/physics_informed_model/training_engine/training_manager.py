@@ -6,7 +6,8 @@ from training_engine.compute_loss import (
     compute_loss,
     materialize_loss_breakdown,
     materialize_domain_az_breakdown,
-    materialize_subnetwork_loss_breakdown
+    materialize_subnetwork_loss_breakdown,
+    materialize_subnetwork_norm_ratios
 )
 from training_engine.train_adam import train_adam
 from training_engine.fpi_convergence_tracker import FPIConvergenceTracker
@@ -41,6 +42,8 @@ class TrainingManager:
         self.last_domain_az_breakdown = {}
         self.last_subnetwork_loss_tensors = {}
         self.last_subnetwork_loss_breakdown = {}
+        self.last_subnetwork_norm_ratio_tensors = {}
+        self.last_subnetwork_norm_ratios = {}
         self.last_subnetwork_grad_mean = {}
         self.last_nu_fit_metrics = {}
         self.completed_adam_epochs = 0
@@ -75,6 +78,9 @@ class TrainingManager:
 
     def get_subnetwork_loss_breakdown(self):
         return materialize_subnetwork_loss_breakdown(self)
+
+    def get_subnetwork_norm_ratios(self):
+        return materialize_subnetwork_norm_ratios(self)
 
     def get_subnetwork_grad_mean(self):
         return dict(getattr(self, 'last_subnetwork_grad_mean', {}))

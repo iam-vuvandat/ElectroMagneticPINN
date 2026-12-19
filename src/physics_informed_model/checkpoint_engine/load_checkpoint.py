@@ -277,6 +277,7 @@ def load_checkpoint(pinn_instance, filepath=None):
             vis.subnetwork_labels = list(checkpoint_data.get("subnetwork_labels", []))
         vis.subnetwork_loss_history = copy.deepcopy(checkpoint_data.get("subnetwork_loss_history", {}))
         vis.subnetwork_grad_mean_history = copy.deepcopy(checkpoint_data.get("subnetwork_grad_mean_history", {}))
+        vis.subnetwork_norm_ratio_history = copy.deepcopy(checkpoint_data.get("subnetwork_norm_ratio_history", {}))
 
     print(f"Checkpoint successfully loaded from: {path}")
     return pinn_instance

@@ -7,6 +7,7 @@ class MaxwellPDELoss:
         self._L0 = L0
         self._H0 = H0
         self._nu0 = nu0
+        self.last_ratios = None
 
     @property
     def L0(self):
@@ -47,6 +48,23 @@ class MaxwellPDELoss:
 
         Hx_star = nu_star * Bx_star - H_cx_star
         Hy_star = nu_star * By_star - H_cy_star
+
+        with torch.no_grad():
+            if A_z_star.shape[0] > 0:
+                self.last_ratios = {
+                    "az_ratio": torch.max(torch.abs(A_z_star.detach())),
+                    "b_ratio": torch.max(torch.sqrt(Bx_star.detach() ** 2 + By_star.detach() ** 2)),
+                    "h_ratio": torch.max(torch.sqrt(Hx_star.detach() ** 2 + Hy_star.detach() ** 2)),
+                    "nu_ratio": torch.max(torch.abs(nu_star.detach())),
+                }
+            else:
+                zero = torch.tensor(0.0, device=xy.device, dtype=xy.dtype)
+                self.last_ratios = {
+                    "az_ratio": zero,
+                    "b_ratio": zero,
+                    "h_ratio": zero,
+                    "nu_ratio": zero,
+                }
 
         grad_Hx = torch.autograd.grad(
             outputs=Hx_star,

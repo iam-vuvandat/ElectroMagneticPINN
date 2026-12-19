@@ -148,11 +148,13 @@ def train_adam(
 
         sub_loss_bd = None
         sub_grad_mean = None
+        sub_norm_ratios = None
 
         if need_breakdown:
             bd = training_manager_instance.get_loss_breakdown()
             current_loss_value = bd["total"]
             sub_loss_bd = training_manager_instance.get_subnetwork_loss_breakdown()
+            sub_norm_ratios = training_manager_instance.get_subnetwork_norm_ratios()
             if net_keys:
                 gm_vals = torch.stack([step_grad_mean_tensors[nk] for nk in net_keys]).tolist()
                 sub_grad_mean = {net_labels[nk]: val for nk, val in zip(net_keys, gm_vals)}
@@ -169,7 +171,8 @@ def train_adam(
                 current_loss_value,
                 loss_breakdown=bd,
                 subnetwork_loss_breakdown=sub_loss_bd,
-                subnetwork_grad_mean=sub_grad_mean
+                subnetwork_grad_mean=sub_grad_mean,
+                subnetwork_norm_ratios=sub_norm_ratios
             )
 
         reached_target = (
@@ -184,6 +187,8 @@ def train_adam(
                 current_loss_value = bd["total"]
             if sub_loss_bd is None:
                 sub_loss_bd = training_manager_instance.get_subnetwork_loss_breakdown()
+            if sub_norm_ratios is None:
+                sub_norm_ratios = training_manager_instance.get_subnetwork_norm_ratios()
             if sub_grad_mean is None:
                 if net_keys:
                     gm_vals = torch.stack([step_grad_mean_tensors[nk] for nk in net_keys]).tolist()
@@ -213,13 +218,16 @@ def train_adam(
                 for nk, win_gm in zip(net_keys, win_gm_vals):
                     lbl = net_labels[nk]
                     s_bd = sub_loss_bd.get(lbl, {})
+                    s_rt = sub_norm_ratios.get(lbl, {})
                     cur_gm = sub_grad_mean.get(lbl, 0.0)
                     print(
                         f"  [subnetwork: {lbl}] total = {s_bd.get('total', 0.0):.3e} | "
                         f"pde = {s_bd.get('pde', 0.0):.3e} (raw = {s_bd.get('raw_pde', 0.0):.3e}) | "
                         f"if_w(Az/Bn/Ht) = {s_bd.get('az', 0.0):.2e}/{s_bd.get('bn', 0.0):.2e}/{s_bd.get('ht', 0.0):.2e} | "
                         f"bc = {s_bd.get('bc', 0.0):.2e} | "
-                        f"grad_mean = {cur_gm:.2e} (win_avg = {win_gm:.2e})"
+                        f"grad_mean = {cur_gm:.2e} (win_avg = {win_gm:.2e}) | "
+                        f"norm_max(Az*/B*/H*/nu*) = {s_rt.get('az_ratio', 0.0):.2e}/{s_rt.get('b_ratio', 0.0):.2e}/"
+                        f"{s_rt.get('h_ratio', 0.0):.2e}/{s_rt.get('nu_ratio', 0.0):.2e}"
                     )
             for nk in net_keys:
                 window_raw_grad_max[nk] = 0.0
@@ -236,6 +244,8 @@ def train_adam(
                 current_loss_value = bd["total"]
             if sub_loss_bd is None:
                 sub_loss_bd = training_manager_instance.get_subnetwork_loss_breakdown()
+            if sub_norm_ratios is None:
+                sub_norm_ratios = training_manager_instance.get_subnetwork_norm_ratios()
             if sub_grad_mean is None:
                 sub_grad_mean = training_manager_instance.get_subnetwork_grad_mean()
             training_manager_instance.visualizer.save_frame(
@@ -245,7 +255,8 @@ def train_adam(
                 loss_breakdown=bd,
                 fpi_step=getattr(training_manager_instance, 'current_fpi_step', 0),
                 subnetwork_loss_breakdown=sub_loss_bd,
-                subnetwork_grad_mean=sub_grad_mean
+                subnetwork_grad_mean=sub_grad_mean,
+                subnetwork_norm_ratios=sub_norm_ratios
             )
 
         if reached_target:

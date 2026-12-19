@@ -108,6 +108,7 @@ def save_checkpoint(pinn_instance, filepath=None):
         "subnetwork_labels": list(getattr(vis, "subnetwork_labels", [])) if vis else [],
         "subnetwork_loss_history": getattr(vis, "subnetwork_loss_history", {}) if vis else {},
         "subnetwork_grad_mean_history": getattr(vis, "subnetwork_grad_mean_history", {}) if vis else {},
+        "subnetwork_norm_ratio_history": getattr(vis, "subnetwork_norm_ratio_history", {}) if vis else {},
     }
 
     checkpoint_data = _move_tensors_to_cpu(checkpoint_data)
