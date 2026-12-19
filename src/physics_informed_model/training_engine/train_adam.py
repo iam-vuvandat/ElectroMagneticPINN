@@ -28,7 +28,7 @@ def _compute_subnetwork_grad_mean_tensor(parameters, device):
     return abs_sum / float(total_numel)
 
 
-def _apply_pcgrad_to_subnetwork(active_losses, sub_params, eps=1e-12):
+def _apply_pcgrad_to_subnetwork(active_losses, sub_params, eps=1e-12, enable_grad_norm_balance=True, max_scale=100.0):
     num_tasks = len(active_losses)
     if num_tasks == 0:
         return False
@@ -49,6 +49,20 @@ def _apply_pcgrad_to_subnetwork(active_losses, sub_params, eps=1e-12):
             else:
                 flat_parts.append(g.detach().reshape(-1))
         grads_per_task.append(torch.cat(flat_parts, dim=0))
+
+    if enable_grad_norm_balance and num_tasks > 1:
+        norms = [torch.linalg.norm(g) for g in grads_per_task]
+        valid_norms = [n for n in norms if n.item() > eps]
+        if len(valid_norms) > 1:
+            target_norm = torch.stack(valid_norms).mean()
+            balanced_grads = []
+            for g, n in zip(grads_per_task, norms):
+                if n.item() > eps:
+                    scale = torch.clamp(target_norm / (n + eps), min=1.0 / max_scale, max=max_scale)
+                    balanced_grads.append(g * scale)
+                else:
+                    balanced_grads.append(g)
+            grads_per_task = balanced_grads
 
     if num_tasks > 1:
         pc_grads = [g.clone() for g in grads_per_task]
@@ -106,6 +120,8 @@ def train_adam(
     max_clip_norm = float(getattr(t_cfg, 'grad_clip_max_norm', 1.0))
     max_non_finite_streak = int(getattr(t_cfg, 'max_non_finite_streak', 5))
     log_interval = int(getattr(t_cfg, 'adam_log_interval', 100))
+    enable_grad_norm_balance = bool(getattr(t_cfg, 'enable_grad_norm_balance', True))
+    grad_norm_max_scale = float(getattr(t_cfg, 'grad_norm_max_scale', 100.0))
     target_loss_threshold = getattr(
         t_cfg,
         'target_loss_threshold',
@@ -170,7 +186,12 @@ def train_adam(
                 v for v in comp_dict.values()
                 if v.requires_grad and torch.isfinite(v).item() and v.detach().item() > 0.0
             ]
-            _apply_pcgrad_to_subnetwork(active_losses, sub_params_map[nk])
+            _apply_pcgrad_to_subnetwork(
+                active_losses,
+                sub_params_map[nk],
+                enable_grad_norm_balance=enable_grad_norm_balance,
+                max_scale=grad_norm_max_scale
+            )
 
         window_steps += 1
         step_grad_mean_tensors = {}
