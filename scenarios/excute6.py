@@ -162,8 +162,8 @@ def main():
     iron_core.physics_config.is_nonlinear = True
 
     iron_core.training_config.pde_weight = 1e6
-    iron_core.training_config.interface_weight = 10.0
-    iron_core.training_config.interface_potential_weight = 5.0
+    iron_core.training_config.interface_weight = 50.0
+    iron_core.training_config.interface_potential_weight = 20.0
     iron_core.training_config.interface_bn_weight = 2.0
     iron_core.training_config.interface_ht_weight = 20.0
     iron_core.training_config.sampling_density_multiplier = 1.0
@@ -198,10 +198,10 @@ def main():
     inner_air_hole.physics_config.is_nonlinear = False
 
     inner_air_hole.training_config.pde_weight = 1.0
-    inner_air_hole.training_config.interface_weight = 10.0
-    inner_air_hole.training_config.interface_potential_weight = 5.0
-    inner_air_hole.training_config.interface_bn_weight = 1.0
-    inner_air_hole.training_config.interface_ht_weight = 1.0
+    inner_air_hole.training_config.interface_weight = 50.0
+    inner_air_hole.training_config.interface_potential_weight = 20.0
+    inner_air_hole.training_config.interface_bn_weight = 2.0
+    inner_air_hole.training_config.interface_ht_weight = 2.0
     inner_air_hole.training_config.sampling_density_multiplier = 1.0
     inner_air_hole.training_config.number_of_interior_points = 2000
     inner_air_hole.training_config.number_of_surface_points = 3000
@@ -226,10 +226,10 @@ def main():
         coil_dom.physics_config.is_nonlinear = False
 
         coil_dom.training_config.pde_weight = 1.0
-        coil_dom.training_config.interface_weight = 10.0
-        coil_dom.training_config.interface_potential_weight = 5.0
-        coil_dom.training_config.interface_bn_weight = 1.0
-        coil_dom.training_config.interface_ht_weight = 1.0
+        coil_dom.training_config.interface_weight = 50.0
+        coil_dom.training_config.interface_potential_weight = 20.0
+        coil_dom.training_config.interface_bn_weight = 2.0
+        coil_dom.training_config.interface_ht_weight = 2.0
         coil_dom.training_config.sampling_density_multiplier = 1.0
         coil_dom.training_config.number_of_interior_points = 400
         coil_dom.training_config.number_of_surface_points = 800
