@@ -56,8 +56,8 @@ def main():
 
     outer_side = 0.020
     inner_side = 0.012
-    wire_width = 0.0012
-    wire_height = 0.0024
+    wire_width = 0.0030
+    wire_height = 0.0080
     air_clearance = 0.001
 
     half_inner = 0.5 * inner_side
@@ -74,19 +74,10 @@ def main():
     x_out = -(half_outer + air_clearance + 0.5 * wire_width)
     outer_coil_outline = create_rect_polygon(x_out, 0.0, wire_width, wire_height)
 
-    all_x = [-half_outer, half_outer, x_out - 0.5 * wire_width]
-    all_y = [-half_outer, half_outer]
-    x_min, x_max = min(all_x), max(all_x)
-    y_min, y_max = min(all_y), max(all_y)
-    x_mid = 0.5 * (x_min + x_max)
-    y_mid = 0.5 * (y_min + y_max)
-    w_max = max(x_max - x_min, y_max - y_min)
-    half_box = 0.5 * 1.5 * w_max
-
-    reg_x_min = x_mid - half_box
-    reg_x_max = x_mid + half_box
-    reg_y_min = y_mid - half_box
-    reg_y_max = y_mid + half_box
+    reg_x_min = -0.020
+    reg_x_max = 0.020
+    reg_y_min = -0.020
+    reg_y_max = 0.020
 
     print("Step 1 of 3: Configuring ToyModel2 geometry, nonlinear materials, and current excitation.")
     fem_model = ToyModel2()

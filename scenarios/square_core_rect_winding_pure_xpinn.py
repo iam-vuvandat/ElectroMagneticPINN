@@ -49,7 +49,7 @@ def create_rect_polygon(center_x, center_y, width, height):
 def main():
     output_dir = Path(parent_directory) / "figure_square_core_rect_winding_test"
     output_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_name = "square_core_rect_winding_pure_xpinn_h0_4500"
+    checkpoint_name = "square_core_rect_winding_pure_xpinn_h0_4500_nonlinear"
 
     outer_side = 0.020
     inner_side = 0.012
@@ -116,7 +116,7 @@ def main():
     pinn_model.visualization_config.b_mag_vmax = None
 
     pinn_model.training_config.enable_linear_warmup_stage = True
-    pinn_model.training_config.enable_nonlinear_adaptation_stage = False
+    pinn_model.training_config.enable_nonlinear_adaptation_stage = True
 
     epochs_warmup_target = 25000
     fpi_iterations = 5
