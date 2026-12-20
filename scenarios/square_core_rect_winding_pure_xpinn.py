@@ -49,7 +49,7 @@ def create_rect_polygon(center_x, center_y, width, height):
 def main():
     output_dir = Path(parent_directory) / "figure_square_core_rect_winding_test"
     output_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_name = "square_core_rect_winding_pure_xpinn_gradnorm"
+    checkpoint_name = "square_core_rect_winding_pure_xpinn_h0_4500"
 
     outer_side = 0.020
     inner_side = 0.012
@@ -82,7 +82,7 @@ def main():
     core_material_name = "steel_1008"
     coil_material_name = "copper"
 
-    print("Step 1 of 4: Setting up Pure XPINN model with per-domain PCGrad and Grad-Norm balancing.")
+    print("Step 1 of 4: Setting up Pure XPINN model with physical H0 scaling and per-domain PCGrad.")
     pinn_model = ElectroMagneticPINN()
     sim_domain = pinn_model.simulation_domain_engine_instance
 
@@ -90,7 +90,7 @@ def main():
     sim_domain.physics_config.auto_scale_box_factor = 1.5
     sim_domain.physics_config.auto_scale_field_factor = 1.5
     sim_domain.physics_config.scale_L0 = 0.020
-    sim_domain.physics_config.scale_H0 = 200000.0
+    sim_domain.physics_config.scale_H0 = 4500.0
     sim_domain.physics_config.scale_nu0 = 795774.715459
     sim_domain.physics_config.allow_overlapping_domains = False
     sim_domain.clear_scale_cache()
@@ -143,7 +143,7 @@ def main():
     pinn_model.training_config.grad_clip_max_norm = 10.0
     pinn_model.training_config.max_non_finite_streak = 5
     pinn_model.training_config.adam_log_interval = 50
-    pinn_model.training_config.enable_grad_norm_balance = True
+    pinn_model.training_config.enable_grad_norm_balance = False
     pinn_model.training_config.grad_norm_max_scale = 100.0
 
     pinn_model.training_config.pretrain_nu_epochs = 6000
