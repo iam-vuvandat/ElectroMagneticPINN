@@ -32,8 +32,10 @@ class ElectroMagneticPINN:
 
             adam_learning_rate=1e-3,
             adam_eta_min=1e-6,
+            adam_lr_scheduler="cosine",
             fpi_lr_begin=3e-4,
             fpi_lr_finish=1e-5,
+            fpi_lr_scheduler="cosine",
             number_of_adam_epochs=2500,
             target_loss_threshold=1e-5,
 

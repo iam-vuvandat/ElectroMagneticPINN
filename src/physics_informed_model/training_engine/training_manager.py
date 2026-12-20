@@ -102,7 +102,8 @@ class TrainingManager:
         resample_fn=None,
         resample_interval=100,
         lr_begin=None,
-        lr_finish=None
+        lr_finish=None,
+        lr_scheduler_type=None
     ):
         return train_adam(
             self,
@@ -112,5 +113,6 @@ class TrainingManager:
             resample_fn=resample_fn,
             resample_interval=resample_interval,
             lr_begin=lr_begin,
-            lr_finish=lr_finish
+            lr_finish=lr_finish,
+            lr_scheduler_type=lr_scheduler_type
         )

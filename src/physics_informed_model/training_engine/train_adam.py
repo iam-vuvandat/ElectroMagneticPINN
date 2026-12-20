@@ -98,7 +98,8 @@ def train_adam(
     resample_fn=None,
     resample_interval=100,
     lr_begin=None,
-    lr_finish=None
+    lr_finish=None,
+    lr_scheduler_type=None
 ):
     model = training_manager_instance.model
     model.train()
@@ -113,9 +114,11 @@ def train_adam(
 
     default_lr_begin = float(getattr(t_cfg, 'adam_learning_rate', training_manager_instance.base_learning_rate_adam))
     default_lr_finish = float(getattr(t_cfg, 'adam_eta_min', 1e-6))
+    default_scheduler_type = str(getattr(t_cfg, 'adam_lr_scheduler', 'cosine'))
 
     base_lr = float(lr_begin) if lr_begin is not None else default_lr_begin
     eta_min = float(lr_finish) if lr_finish is not None else default_lr_finish
+    scheduler_mode = str(lr_scheduler_type if lr_scheduler_type is not None else default_scheduler_type).strip().lower()
 
     max_clip_norm = float(getattr(t_cfg, 'grad_clip_max_norm', 1.0))
     max_non_finite_streak = int(getattr(t_cfg, 'max_non_finite_streak', 5))
@@ -138,11 +141,26 @@ def train_adam(
         for param_group in opt_k.param_groups:
             param_group['initial_lr'] = base_lr
             param_group['lr'] = base_lr
-        schedulers_adam[nk] = optim.lr_scheduler.CosineAnnealingLR(
-            opt_k,
-            T_max=total_iters,
-            eta_min=eta_min
-        )
+        if scheduler_mode == 'linear':
+            end_factor = eta_min / base_lr if base_lr > 0.0 else 1.0
+            end_factor = max(min(end_factor, 1.0), 1e-12)
+            schedulers_adam[nk] = optim.lr_scheduler.LinearLR(
+                opt_k,
+                start_factor=1.0,
+                end_factor=end_factor,
+                total_iters=total_iters
+            )
+        elif scheduler_mode == 'constant':
+            schedulers_adam[nk] = optim.lr_scheduler.LambdaLR(
+                opt_k,
+                lr_lambda=lambda _step: 1.0
+            )
+        else:
+            schedulers_adam[nk] = optim.lr_scheduler.CosineAnnealingLR(
+                opt_k,
+                T_max=total_iters,
+                eta_min=eta_min
+            )
 
     sub_params_map = {nk: list(model.networks[nk].parameters()) for nk in net_keys}
 

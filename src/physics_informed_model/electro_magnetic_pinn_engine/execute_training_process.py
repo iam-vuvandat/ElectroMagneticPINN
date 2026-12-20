@@ -22,7 +22,11 @@ def execute_training_process(pinn_instance):
         tm.current_fpi_step = 0
         warmup_lr_begin = getattr(t_cfg, 'adam_learning_rate', 1e-3)
         warmup_lr_finish = getattr(t_cfg, 'adam_eta_min', 1e-6)
-        print(f"\nStage 1A: Adam linear warm-up ({epochs_warmup} epochs, learning rate: {warmup_lr_begin} to {warmup_lr_finish}).")
+        warmup_lr_scheduler = getattr(t_cfg, 'adam_lr_scheduler', 'cosine')
+        print(
+            f"\nStage 1A: Adam linear warm-up ({epochs_warmup} epochs, "
+            f"learning rate: {warmup_lr_begin} to {warmup_lr_finish}, scheduler: {warmup_lr_scheduler})."
+        )
         domains_data = tm.train_adam(
             epochs=epochs_warmup,
             domains_data=domains_data,
@@ -30,7 +34,8 @@ def execute_training_process(pinn_instance):
             resample_fn=resample_data_fn,
             resample_interval=pinn_instance.sampler_config.resample_interval,
             lr_begin=warmup_lr_begin,
-            lr_finish=warmup_lr_finish
+            lr_finish=warmup_lr_finish,
+            lr_scheduler_type=warmup_lr_scheduler
         )
 
     enable_fpi_l2 = bool(getattr(t_cfg, 'enable_fpi_l2_evaluation', True))
@@ -50,6 +55,7 @@ def execute_training_process(pinn_instance):
         fpi_lr_finish = getattr(t_cfg, 'fpi_lr_finish', None)
         if fpi_lr_finish is None:
             fpi_lr_finish = getattr(t_cfg, 'adam_eta_min', 1e-6)
+        fpi_lr_scheduler = getattr(t_cfg, 'fpi_lr_scheduler', 'cosine')
 
         fit_ep = getattr(t_cfg, 'fit_nu_epochs', 250)
         fit_lr = getattr(t_cfg, 'fit_nu_lr', 3e-3)
@@ -59,7 +65,11 @@ def execute_training_process(pinn_instance):
             if not tm.fpi_tracker.eval_points:
                 tm.fpi_tracker.initialize()
 
-        print(f"\nStage 1B: Fixed-point iteration outer loop ({fpi_iters} iterations, {epochs_per_fpi} epochs per iteration, learning rate: {fpi_lr_begin} to {fpi_lr_finish}).")
+        print(
+            f"\nStage 1B: Fixed-point iteration outer loop ({fpi_iters} iterations, "
+            f"{epochs_per_fpi} epochs per iteration, learning rate: {fpi_lr_begin} to {fpi_lr_finish}, "
+            f"scheduler: {fpi_lr_scheduler})."
+        )
         for f_iter in range(fpi_iters):
             tm.current_fpi_step = f_iter + 1
             current_alpha_damp = initial_alpha_damp if f_iter == 0 else alpha_damp
@@ -113,7 +123,8 @@ def execute_training_process(pinn_instance):
                 resample_fn=resample_data_fn,
                 resample_interval=pinn_instance.sampler_config.resample_interval,
                 lr_begin=fpi_lr_begin,
-                lr_finish=fpi_lr_finish
+                lr_finish=fpi_lr_finish,
+                lr_scheduler_type=fpi_lr_scheduler
             )
 
     if enable_fpi_l2 and getattr(tm, 'fpi_tracker', None) is not None:
