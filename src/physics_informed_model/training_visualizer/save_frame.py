@@ -123,6 +123,25 @@ def save_frame(
     mu_r_numpy = (VACUUM_RELUCTIVITY / torch.clamp(nu_phys_all, min=1e-6)).cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
     residual_numpy = residual_total.cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
 
+    pde_w_numpy = getattr(visualizer_instance, '_cached_pde_corner_w_numpy', None)
+    if pde_w_numpy is None or pde_w_numpy.shape != (visualizer_instance.resolution, visualizer_instance.resolution):
+        with torch.no_grad():
+            pde_w_tensor = torch.ones((eval_points.shape[0], 1), dtype=eval_points.dtype, device=computation_device)
+            if pde_evaluator is not None and hasattr(pde_evaluator, 'compute_corner_weights'):
+                for domain in sim_domain.domains_list:
+                    d_id = domain.domain_id
+                    mask_flat = (mat_id == float(d_id))
+                    if mask_flat.any():
+                        enable_damp = bool(getattr(domain.training_config, 'enable_pde_corner_damping', True))
+                        if enable_damp:
+                            damp_scale = float(getattr(domain.training_config, 'pde_corner_damping_scale', 25.0))
+                            damp_power = float(getattr(domain.training_config, 'pde_corner_damping_power', 2.0))
+                            pde_w_tensor[mask_flat] = pde_evaluator.compute_corner_weights(
+                                eval_points[mask_flat], scale=damp_scale, power=damp_power
+                            )
+        pde_w_numpy = pde_w_tensor.detach().cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
+        visualizer_instance._cached_pde_corner_w_numpy = pde_w_numpy
+
     domains_dict = domains_data.get("domains", domains_data)
     shared_dict = domains_data.get("shared_interfaces", {})
     bg_domain = sim_domain.background_domain
@@ -131,6 +150,7 @@ def save_frame(
     err_az_list = []
     err_bn_list = []
     err_ht_list = []
+    if_w_list = []
 
     if interface_evaluator is not None:
         for key, d in domains_dict.items():
@@ -139,37 +159,47 @@ def save_frame(
             outer_pts = d.get("outer_surface_points", d.get("surface_points"))
             if outer_pts is not None and outer_pts.shape[0] > 0 and net_key != 'background':
                 pts_req = outer_pts.to(computation_device).detach().clone().requires_grad_(True)
+                geom = interface_evaluator.precompute_pair_geometry(domain, bg_domain, pts_req)
                 e_az, e_bn, e_ht = interface_evaluator.compute_pointwise_pair_components(
-                    key_a=net_key, domain_a=domain, key_b='background', domain_b=bg_domain, pts=pts_req
+                    key_a=net_key, domain_a=domain, key_b='background', domain_b=bg_domain, pts=pts_req,
+                    precomputed_geom=geom
                 )
                 if_coords_list.append(pts_req.detach().cpu().numpy())
                 err_az_list.append(e_az.detach().cpu().numpy().ravel())
                 err_bn_list.append(e_bn.detach().cpu().numpy().ravel())
                 err_ht_list.append(e_ht.detach().cpu().numpy().ravel())
+                if_w_list.append(geom[4].detach().cpu().numpy().ravel())
 
         for pair_key, pair_data in shared_dict.items():
             s_pts = pair_data.get("interface_points")
             if s_pts is not None and s_pts.shape[0] > 0:
                 pts_req = s_pts.to(computation_device).detach().clone().requires_grad_(True)
+                geom = interface_evaluator.precompute_pair_geometry(
+                    pair_data["domain_a"], pair_data["domain_b"], pts_req
+                )
                 e_az, e_bn, e_ht = interface_evaluator.compute_pointwise_pair_components(
                     key_a=pair_data["key_a"], domain_a=pair_data["domain_a"],
-                    key_b=pair_data["key_b"], domain_b=pair_data["domain_b"], pts=pts_req
+                    key_b=pair_data["key_b"], domain_b=pair_data["domain_b"], pts=pts_req,
+                    precomputed_geom=geom
                 )
                 if_coords_list.append(pts_req.detach().cpu().numpy())
                 err_az_list.append(e_az.detach().cpu().numpy().ravel())
                 err_bn_list.append(e_bn.detach().cpu().numpy().ravel())
                 err_ht_list.append(e_ht.detach().cpu().numpy().ravel())
+                if_w_list.append(geom[4].detach().cpu().numpy().ravel())
 
     if if_coords_list:
         if_coords_all = np.vstack(if_coords_list)
         err_az_all = np.concatenate(err_az_list)
         err_bn_all = np.concatenate(err_bn_list)
         err_ht_all = np.concatenate(err_ht_list)
+        if_w_all = np.concatenate(if_w_list)
     else:
         if_coords_all = np.empty((0, 2))
         err_az_all = np.empty((0,))
         err_bn_all = np.empty((0,))
         err_ht_all = np.empty((0,))
+        if_w_all = np.empty((0,))
 
     bc_pts = domains_data.get("boundary_points")
     bc_coords_np = np.empty((0, 2))
@@ -202,7 +232,7 @@ def save_frame(
         subnet_labels = list(build_subnetwork_label_map(model).values())
     num_subnets = len(subnet_labels)
     extra_rows = (num_subnets + 1) // 2
-    total_rows = 4 + extra_rows
+    total_rows = 5 + extra_rows
     fig_height = 5 * total_rows
 
     fig = plt.figure(figsize=(28, fig_height))
@@ -547,8 +577,41 @@ def save_frame(
     if num_subnets > 0:
         ax_sub_grad.legend(loc="upper right", fontsize=8.0, ncol=1 if num_subnets <= 5 else 2)
 
+    norm_damp = Normalize(vmin=0.0, vmax=1.0)
+    levels_damp = np.linspace(0.0, 1.0, 51)
+
+    ax_pde_damp = fig.add_subplot(gs[4, 0:6])
+    contour_pde_damp = ax_pde_damp.contourf(
+        visualizer_instance.X_grid, visualizer_instance.Y_grid,
+        np.clip(pde_w_numpy, 0.0, 1.0),
+        levels=levels_damp, cmap="viridis", norm=norm_damp
+    )
+    cbar_pde_damp = fig.colorbar(contour_pde_damp, ax=ax_pde_damp)
+    cbar_pde_damp.set_label(r"PDE corner weight $w_{\mathrm{PDE}}$", fontsize=9)
+    draw_domain_outlines(ax_pde_damp, color='#FFFFFF', linestyle='--', linewidth=0.8, alpha=0.75)
+    ax_pde_damp.set_xlim(visualizer_instance.x_bounds)
+    ax_pde_damp.set_ylim(visualizer_instance.y_bounds)
+    ax_pde_damp.set_title("PDE corner damping map", fontsize=11, fontweight='bold')
+    ax_pde_damp.set_aspect('equal')
+
+    ax_if_damp = fig.add_subplot(gs[4, 6:12])
+    draw_domain_outlines(ax_if_damp, color='#888888', linestyle='--', linewidth=0.8, alpha=0.7)
+    if if_coords_all.shape[0] > 0 and if_w_all.shape[0] > 0:
+        sc_if_damp = ax_if_damp.scatter(
+            if_coords_all[:, 0], if_coords_all[:, 1],
+            c=np.clip(if_w_all, 0.0, 1.0),
+            cmap="viridis", norm=norm_damp,
+            s=6.0, marker='o', linewidths=0
+        )
+        cbar_if_damp = fig.colorbar(sc_if_damp, ax=ax_if_damp)
+        cbar_if_damp.set_label(r"Interface corner weight $w_c$", fontsize=9)
+    ax_if_damp.set_xlim(visualizer_instance.x_bounds)
+    ax_if_damp.set_ylim(visualizer_instance.y_bounds)
+    ax_if_damp.set_title(r"Interface corner damping map ($B_n, H_t$)", fontsize=11, fontweight='bold')
+    ax_if_damp.set_aspect('equal')
+
     for s_idx, lbl in enumerate(subnet_labels):
-        row_idx = 4 + (s_idx // 2)
+        row_idx = 5 + (s_idx // 2)
         base_col = (s_idx % 2) * 6
         dom_color = _get_subnetwork_color(s_idx, num_subnets)
 
