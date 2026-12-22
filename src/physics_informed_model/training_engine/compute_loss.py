@@ -336,7 +336,17 @@ def compute_loss(training_manager_instance, domains_data):
                             domain_norm_ratios[net_key][rk], last_r[rk].detach()
                         )
 
-            loss_pde_domain = torch.mean(res_pde ** 2)
+            enable_corner_damp = bool(getattr(domain.training_config, 'enable_pde_corner_damping', True))
+            if enable_corner_damp:
+                corner_w = data.get("_cached_interior_corner_w")
+                if corner_w is None or corner_w.device != device or corner_w.shape[0] != pts.shape[0]:
+                    damp_scale = float(getattr(domain.training_config, 'pde_corner_damping_scale', 25.0))
+                    damp_power = float(getattr(domain.training_config, 'pde_corner_damping_power', 2.0))
+                    corner_w = pde_eval.compute_corner_weights(pts, scale=damp_scale, power=damp_power)
+                    data["_cached_interior_corner_w"] = corner_w
+                loss_pde_domain = torch.mean(corner_w * (res_pde ** 2))
+            else:
+                loss_pde_domain = torch.mean(res_pde ** 2)
             w_pde = float(getattr(domain.training_config, 'pde_weight', 1.0))
             weighted_pde_domain = w_pde * loss_pde_domain
 

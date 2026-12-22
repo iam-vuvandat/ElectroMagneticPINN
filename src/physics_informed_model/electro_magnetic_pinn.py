@@ -181,6 +181,16 @@ class ElectroMagneticPINN:
         from visualization.plot_collocation_sampling import plot_collocation_sampling
         return plot_collocation_sampling(domains_data=domains_data, save_path=save_path, show=show)
 
+    def visualize_corner_damping(self, domains_data=None, resolution=200, save_path=None, show=True):
+        from visualization.plot_corner_damping import plot_corner_damping
+        return plot_corner_damping(
+            pinn_instance=self,
+            domains_data=domains_data,
+            resolution=resolution,
+            save_path=save_path,
+            show=show
+        )
+
     def display_training_points_count(self, domains_data=None):
         if self.collocation_sampler_instance is None:
             from physics_domain.collocation_sampler import CollocationSampler

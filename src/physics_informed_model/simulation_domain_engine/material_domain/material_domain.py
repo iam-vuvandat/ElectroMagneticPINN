@@ -37,6 +37,9 @@ class MaterialDomain:
 
         self.training_config = SimpleNamespace(
             pde_weight=1.0,
+            enable_pde_corner_damping=True,
+            pde_corner_damping_scale=25.0,
+            pde_corner_damping_power=2.0,
             interface_weight=1.0,
             interface_potential_weight=1.0,
             interface_bn_weight=1.0,

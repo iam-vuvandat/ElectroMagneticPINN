@@ -165,6 +165,9 @@ def main():
     iron_core.physics_config.is_nonlinear = True
 
     iron_core.training_config.pde_weight = 1.0
+    iron_core.training_config.enable_pde_corner_damping = True
+    iron_core.training_config.pde_corner_damping_scale = 25.0
+    iron_core.training_config.pde_corner_damping_power = 2.0
     iron_core.training_config.interface_weight = 1.0
     iron_core.training_config.interface_potential_weight = 1.0
     iron_core.training_config.interface_bn_weight = 1.0
@@ -200,6 +203,9 @@ def main():
         coil_dom.physics_config.is_nonlinear = False
 
         coil_dom.training_config.pde_weight = 1.0
+        coil_dom.training_config.enable_pde_corner_damping = True
+        coil_dom.training_config.pde_corner_damping_scale = 25.0
+        coil_dom.training_config.pde_corner_damping_power = 2.0
         coil_dom.training_config.interface_weight = 1.0
         coil_dom.training_config.interface_potential_weight = 1.0
         coil_dom.training_config.interface_bn_weight = 1.0
@@ -219,6 +225,9 @@ def main():
 
     bg_domain = sim_domain.build_background_domain(domain_name="background")
     bg_domain.training_config.pde_weight = 1.0
+    bg_domain.training_config.enable_pde_corner_damping = True
+    bg_domain.training_config.pde_corner_damping_scale = 25.0
+    bg_domain.training_config.pde_corner_damping_power = 2.0
     bg_domain.training_config.interface_weight = 1.0
     bg_domain.training_config.interface_potential_weight = 1.0
     bg_domain.training_config.interface_bn_weight = 1.0
@@ -241,6 +250,11 @@ def main():
     pinn_model.display_training_points_count()
     pinn_model.visualize_collocation_sampling(
         save_path=str(output_dir / "collocation_points_square_core_rect_winding.png"),
+        show=True
+    )
+    pinn_model.visualize_corner_damping(
+        resolution=200,
+        save_path=str(output_dir / "corner_damping_square_core_rect_winding.png"),
         show=True
     )
 
