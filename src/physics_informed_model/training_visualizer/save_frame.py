@@ -1,9 +1,11 @@
 import os
+import re
 import torch
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 from matplotlib.colors import LogNorm, Normalize
+from matplotlib.transforms import Bbox
 from simulation_domain_engine.global_physical_properties_evaluation import VACUUM_RELUCTIVITY
 from training_engine.resolve_domain_net_key import resolve_domain_net_key
 from training_engine.compute_loss import build_subnetwork_label_map
@@ -19,6 +21,30 @@ ANSYS_FEM_HEX_COLORS = [
 def _get_subnetwork_color(index, total_count):
     cmap = plt.get_cmap('tab10' if total_count <= 10 else 'tab20')
     return cmap(index % cmap.N)
+
+
+def _sanitize_filename(name):
+    return re.sub(r'[^a-zA-Z0-9_-]+', '_', str(name)).strip('_').lower()
+
+
+def _save_individual_subplots(fig, named_axes, output_dir, dpi=200):
+    subplots_dir = os.path.join(output_dir, "subplots")
+    os.makedirs(subplots_dir, exist_ok=True)
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    saved_paths = []
+    for name, ax, cbar in named_axes:
+        if ax is None:
+            continue
+        boxes = [ax.get_tightbbox(renderer)]
+        if cbar is not None and getattr(cbar, "ax", None) is not None:
+            boxes.append(cbar.ax.get_tightbbox(renderer))
+        full_bbox = Bbox.union(boxes).transformed(fig.dpi_scale_trans.inverted())
+        full_bbox = full_bbox.padded(0.12)
+        out_path = os.path.join(subplots_dir, f"{_sanitize_filename(name)}.png")
+        fig.savefig(out_path, bbox_inches=full_bbox, dpi=dpi, facecolor='white')
+        saved_paths.append(out_path)
+    return saved_paths
 
 
 def save_frame(
@@ -368,6 +394,7 @@ def save_frame(
         norm_if = Normalize(vmin=if_min, vmax=if_max, clip=True)
 
     def plot_scatter_loss_map(ax_target, coords, err_vals, title_str, cbar_label):
+        cbar_if = None
         draw_domain_outlines(ax_target, color='#888888', linestyle='--', linewidth=0.8, alpha=0.7)
         if coords.shape[0] > 0 and err_vals.shape[0] > 0:
             err_clamped = np.clip(err_vals, if_min, if_max)
@@ -388,11 +415,12 @@ def save_frame(
         ax_target.set_ylim(visualizer_instance.y_bounds)
         ax_target.set_title(title_str, fontsize=11, fontweight='bold')
         ax_target.set_aspect('equal')
+        return cbar_if
 
-    plot_scatter_loss_map(axs[1][0], bc_coords_np, err_bc_all, r"Boundary loss map", r"$(A_{z}^* - A_{z,\mathrm{bc}}^*)^2$")
-    plot_scatter_loss_map(axs[1][1], if_coords_all, err_az_all, r"$A_z$ interface loss map", r"$(A_{z,a}^* - A_{z,b}^*)^2$")
-    plot_scatter_loss_map(axs[1][2], if_coords_all, err_bn_all, r"$B_n$ interface loss map", r"$w_c (B_{n,a}^* - B_{n,b}^*)^2$")
-    plot_scatter_loss_map(axs[1][3], if_coords_all, err_ht_all, r"$H_t$ interface loss map", r"$w_c (\Delta H_t^*)^2$")
+    cbar_bc = plot_scatter_loss_map(axs[1][0], bc_coords_np, err_bc_all, r"Boundary loss map", r"$(A_{z}^* - A_{z,\mathrm{bc}}^*)^2$")
+    cbar_az_if = plot_scatter_loss_map(axs[1][1], if_coords_all, err_az_all, r"$A_z$ interface loss map", r"$(A_{z,a}^* - A_{z,b}^*)^2$")
+    cbar_bn_if = plot_scatter_loss_map(axs[1][2], if_coords_all, err_bn_all, r"$B_n$ interface loss map", r"$w_c (B_{n,a}^* - B_{n,b}^*)^2$")
+    cbar_ht_if = plot_scatter_loss_map(axs[1][3], if_coords_all, err_ht_all, r"$H_t$ interface loss map", r"$w_c (\Delta H_t^*)^2$")
 
     mur_min = vis_cfg.mur_vmin if vis_cfg.mur_vmin is not None else 0.0
     mur_max = vis_cfg.mur_vmax if vis_cfg.mur_vmax is not None else 3000.0
@@ -413,7 +441,7 @@ def save_frame(
         visualizer_instance.X_grid, visualizer_instance.Y_grid, mu_r_clamped, levels=levels_mur,
         cmap=vis_cfg.mur_cmap, norm=norm_mur
     )
-    fig.colorbar(contour_mur, ax=axs[2][0], label=lbl_mur)
+    cbar_mur = fig.colorbar(contour_mur, ax=axs[2][0], label=lbl_mur)
     draw_domain_outlines(axs[2][0], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
     axs[2][0].set_title("Permeability map", fontsize=11, fontweight='bold')
     axs[2][0].set_aspect('equal')
@@ -435,7 +463,7 @@ def save_frame(
         visualizer_instance.X_grid, visualizer_instance.Y_grid, A_z_clamped, levels=levels_az,
         cmap=vis_cfg.az_cmap, norm=norm_az
     )
-    fig.colorbar(contour_az, ax=axs[2][1], label=r"$A_z$ (Wb/m)")
+    cbar_az = fig.colorbar(contour_az, ax=axs[2][1], label=r"$A_z$ (Wb/m)")
     draw_domain_outlines(axs[2][1], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
     axs[2][1].set_title(r"Az map", fontsize=11, fontweight='bold')
     axs[2][1].set_aspect('equal')
@@ -470,7 +498,7 @@ def save_frame(
         visualizer_instance.X_grid, visualizer_instance.Y_grid, b_mag_clamped, levels=levels_b,
         cmap=cmap_b, norm=norm_b
     )
-    fig.colorbar(contour_b, ax=axs[2][2], label=f"|B| ({unit_str})")
+    cbar_b = fig.colorbar(contour_b, ax=axs[2][2], label=f"|B| ({unit_str})")
     draw_domain_outlines(axs[2][2], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
     axs[2][2].set_title(r"|B| map", fontsize=11, fontweight='bold')
     axs[2][2].set_aspect('equal')
@@ -479,7 +507,7 @@ def save_frame(
         visualizer_instance.X_grid, visualizer_instance.Y_grid, b_mag_clamped, levels=levels_b,
         cmap=cmap_b, norm=norm_b, alpha=0.3
     )
-    fig.colorbar(contour_b_bg, ax=axs[2][3], label=f"|B| ({unit_str})")
+    cbar_b_vec = fig.colorbar(contour_b_bg, ax=axs[2][3], label=f"|B| ({unit_str})")
     step = max(1, visualizer_instance.resolution // 20)
     B_sub = np.maximum(B_mag_numpy[::step, ::step], 1e-12)
     axs[2][3].quiver(
@@ -594,6 +622,7 @@ def save_frame(
     ax_pde_damp.set_title("PDE corner damping map", fontsize=11, fontweight='bold')
     ax_pde_damp.set_aspect('equal')
 
+    cbar_if_damp = None
     ax_if_damp = fig.add_subplot(gs[4, 6:12])
     draw_domain_outlines(ax_if_damp, color='#888888', linestyle='--', linewidth=0.8, alpha=0.7)
     if if_coords_all.shape[0] > 0 and if_w_all.shape[0] > 0:
@@ -610,6 +639,7 @@ def save_frame(
     ax_if_damp.set_title(r"Interface corner damping map ($B_n, H_t$)", fontsize=11, fontweight='bold')
     ax_if_damp.set_aspect('equal')
 
+    subnetwork_axes_entries = []
     for s_idx, lbl in enumerate(subnet_labels):
         row_idx = 5 + (s_idx // 2)
         base_col = (s_idx % 2) * 6
@@ -698,12 +728,44 @@ def save_frame(
         if plotted_r:
             ax_dr.legend(loc="upper right", fontsize=6.8, ncol=2)
 
+        subnetwork_axes_entries.extend([
+            (f"subnetwork_{lbl}_loss_components", ax_dl, None),
+            (f"subnetwork_{lbl}_mean_gradient", ax_dg, None),
+            (f"subnetwork_{lbl}_normalized_ratios", ax_dr, None),
+        ])
+
     fig.suptitle(f"Training process: Step {epoch}; FPI step {fpi_step}", fontsize=16)
     top_rect = max(0.95, 1.0 - 0.65 / float(fig_height))
     plt.tight_layout(rect=[0, 0, 1, top_rect])
 
     frame_name = os.path.join(visualizer_instance.output_directory, f"frame_{len(visualizer_instance.frame_paths) + 1:05d}.png")
     plt.savefig(frame_name, dpi=100)
+
+    if getattr(vis_cfg, 'save_individual_subplots', True):
+        named_axes = [
+            ("01_collocation_points", axs[0][0], None),
+            ("02_pde_residual_map", axs[0][1], cbar_res),
+            ("03_component_loss_history", axs[0][2], None),
+            ("04_total_loss_history", axs[0][3], None),
+            ("05_boundary_loss_map", axs[1][0], cbar_bc),
+            ("06_az_interface_loss_map", axs[1][1], cbar_az_if),
+            ("07_bn_interface_loss_map", axs[1][2], cbar_bn_if),
+            ("08_ht_interface_loss_map", axs[1][3], cbar_ht_if),
+            ("09_permeability_map", axs[2][0], cbar_mur),
+            ("10_az_map", axs[2][1], cbar_az),
+            ("11_b_mag_map", axs[2][2], cbar_b),
+            ("12_b_vector_map", axs[2][3], cbar_b_vec),
+            ("13_weighted_component_loss_history", axs[3][0], None),
+            ("14_all_subnetworks_total_loss", axs[3][1], None),
+            ("15_all_subnetworks_raw_pde_loss", axs[3][2], None),
+            ("16_all_subnetworks_mean_gradient", axs[3][3], None),
+            ("17_pde_corner_damping_map", ax_pde_damp, cbar_pde_damp),
+            ("18_interface_corner_damping_map", ax_if_damp, cbar_if_damp),
+        ] + subnetwork_axes_entries
+        visualizer_instance.subplot_paths = _save_individual_subplots(
+            fig, named_axes, visualizer_instance.output_directory, dpi=getattr(vis_cfg, 'subplot_dpi', 200)
+        )
+
     plt.close(fig)
 
     visualizer_instance.frame_paths.append(frame_name)

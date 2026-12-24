@@ -112,8 +112,8 @@ def main():
     pinn_model.visualization_config.az_scale = "linear"
     pinn_model.visualization_config.az_vmin = None
     pinn_model.visualization_config.az_vmax = None
-    pinn_model.visualization_config.b_mag_vmin = None
-    pinn_model.visualization_config.b_mag_vmax = None
+    pinn_model.visualization_config.b_mag_vmin = 0.0
+    pinn_model.visualization_config.b_mag_vmax = 1.7
 
     pinn_model.training_config.enable_linear_warmup_stage = True
     pinn_model.training_config.enable_nonlinear_adaptation_stage = True
