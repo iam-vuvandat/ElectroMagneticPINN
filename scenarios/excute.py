@@ -54,60 +54,71 @@ def main():
     pinn_model = ElectroMagneticPINN()
     sim_domain = pinn_model.simulation_domain_engine_instance
 
+    sim_domain.physics_config.auto_scale = False
+    sim_domain.physics_config.auto_scale_box_factor = 1.5
+    sim_domain.physics_config.auto_scale_field_factor = 1.5
     sim_domain.physics_config.scale_L0 = 0.12
     sim_domain.physics_config.scale_H0 = 960000.0
     sim_domain.physics_config.scale_nu0 = 795774.715459
     sim_domain.physics_config.allow_overlapping_domains = False
+    sim_domain.clear_scale_cache()
     sim_domain.x_boundaries_tuple = (-0.12, 0.12)
     sim_domain.y_boundaries_tuple = (-0.12, 0.12)
 
     sim_domain.boundary.physics_config.potential_value = 0.0
-    sim_domain.boundary.training_config.number_of_boundary_points = 2000
-    sim_domain.boundary.training_config.boundary_loss_weight = 10.0
+    sim_domain.boundary.training_config.number_of_boundary_points = 6000
+    sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
     pinn_model.sampler_config.dynamic_resampling = True
-    pinn_model.sampler_config.resample_interval = 500
+    pinn_model.sampler_config.resample_interval = 100
 
     pinn_model.visualization_config.active = True
     pinn_model.visualization_config.display_colab_frames = True
-    pinn_model.visualization_config.update_interval = 1000
-    pinn_model.visualization_config.resolution = 120
+    pinn_model.visualization_config.update_interval = 500
+    pinn_model.visualization_config.resolution = 150
     pinn_model.visualization_config.az_scale = "linear"
-    pinn_model.visualization_config.az_vmin = -0.02
-    pinn_model.visualization_config.az_vmax = 0.01
+    pinn_model.visualization_config.az_vmin = None
+    pinn_model.visualization_config.az_vmax = None
+    pinn_model.visualization_config.b_mag_vmin = 0.0
+    pinn_model.visualization_config.b_mag_vmax = 1.7
 
     pinn_model.training_config.enable_linear_warmup_stage = True
     pinn_model.training_config.enable_nonlinear_adaptation_stage = True
 
-    epochs_warmup_target = 15000
-    fpi_iterations = 0
-    epochs_per_fpi = 8000
+    epochs_warmup_target = 25000
+    fpi_iterations = 5
+    epochs_per_fpi = 5000
+    total_adam_epochs = epochs_warmup_target + (fpi_iterations * epochs_per_fpi)
 
     pinn_model.training_config.fpi_outer_iterations = fpi_iterations
     pinn_model.training_config.fpi_initial_alpha_damping = 0.5
     pinn_model.training_config.fpi_alpha_damping = 0.5
     pinn_model.training_config.fpi_tolerance = 1e-6
     pinn_model.training_config.enable_fpi_l2_evaluation = True
-    pinn_model.training_config.fpi_eval_points_per_domain = 2000
+    pinn_model.training_config.fpi_eval_points_per_domain = 3000
     pinn_model.training_config.fpi_convergence_metric = "mu_r"
     pinn_model.training_config.fpi_net_fit_tolerance = 3e-2
 
-    pinn_model.training_config.number_of_adam_epochs = epochs_warmup_target + (fpi_iterations * epochs_per_fpi)
-    pinn_model.training_config.linear_warmup_epochs_ratio = epochs_warmup_target / pinn_model.training_config.number_of_adam_epochs
+    pinn_model.training_config.number_of_adam_epochs = total_adam_epochs
+    pinn_model.training_config.linear_warmup_epochs_ratio = epochs_warmup_target / total_adam_epochs
 
-    pinn_model.training_config.adam_learning_rate = 5e-4
-    pinn_model.training_config.adam_eta_min = 1e-5
-    pinn_model.training_config.fpi_lr_begin = 5e-5
-    pinn_model.training_config.fpi_lr_finish = 5e-5
-    pinn_model.training_config.target_loss_threshold = 5e-4
-    pinn_model.training_config.grad_clip_max_norm = 2.0
+    pinn_model.training_config.adam_learning_rate = 1e-3
+    pinn_model.training_config.adam_eta_min = 5e-5
+    pinn_model.training_config.adam_lr_scheduler = "linear"
+    pinn_model.training_config.fpi_lr_begin = 2.5e-5
+    pinn_model.training_config.fpi_lr_finish = 2.5e-5
+    pinn_model.training_config.fpi_lr_scheduler = "constant"
+    pinn_model.training_config.target_loss_threshold = 1e-6
+    pinn_model.training_config.grad_clip_max_norm = 10.0
     pinn_model.training_config.max_non_finite_streak = 5
-    pinn_model.training_config.adam_log_interval = 100
+    pinn_model.training_config.adam_log_interval = 50
+    pinn_model.training_config.enable_grad_norm_balance = False
+    pinn_model.training_config.grad_norm_max_scale = 100.0
 
-    pinn_model.training_config.pretrain_nu_epochs = 5000
-    pinn_model.training_config.pretrain_nu_lr = 1e-3
-    pinn_model.training_config.fit_nu_epochs = 5000
-    pinn_model.training_config.fit_nu_lr = 1e-3
+    pinn_model.training_config.pretrain_nu_epochs = 6000
+    pinn_model.training_config.pretrain_nu_lr = 5e-4
+    pinn_model.training_config.fit_nu_epochs = 6000
+    pinn_model.training_config.fit_nu_lr = 5e-4
 
     iron_yoke = sim_domain.create_material_domain(
         domain_name="iron_yoke",
@@ -119,8 +130,11 @@ def main():
     iron_yoke.physics_config.current = 0.0
     iron_yoke.physics_config.is_nonlinear = True
 
-    iron_yoke.training_config.pde_weight = 1e5
-    iron_yoke.training_config.interface_weight = 10.0
+    iron_yoke.training_config.pde_weight = 1.0
+    iron_yoke.training_config.enable_pde_corner_damping = True
+    iron_yoke.training_config.pde_corner_damping_scale = 25.0
+    iron_yoke.training_config.pde_corner_damping_power = 2.0
+    iron_yoke.training_config.interface_weight = 1.0
     iron_yoke.training_config.interface_potential_weight = 1.0
     iron_yoke.training_config.interface_bn_weight = 1.0
     iron_yoke.training_config.interface_ht_weight = 1.0
@@ -151,7 +165,10 @@ def main():
     )
     magnet_left.physics_config.is_nonlinear = False
     magnet_left.training_config.pde_weight = 1.0
-    magnet_left.training_config.interface_weight = 10.0
+    magnet_left.training_config.enable_pde_corner_damping = True
+    magnet_left.training_config.pde_corner_damping_scale = 25.0
+    magnet_left.training_config.pde_corner_damping_power = 2.0
+    magnet_left.training_config.interface_weight = 1.0
     magnet_left.training_config.interface_potential_weight = 1.0
     magnet_left.training_config.interface_bn_weight = 1.0
     magnet_left.training_config.interface_ht_weight = 1.0
@@ -174,7 +191,10 @@ def main():
     )
     magnet_right.physics_config.is_nonlinear = False
     magnet_right.training_config.pde_weight = 1.0
-    magnet_right.training_config.interface_weight = 10.0
+    magnet_right.training_config.enable_pde_corner_damping = True
+    magnet_right.training_config.pde_corner_damping_scale = 25.0
+    magnet_right.training_config.pde_corner_damping_power = 2.0
+    magnet_right.training_config.interface_weight = 1.0
     magnet_right.training_config.interface_potential_weight = 1.0
     magnet_right.training_config.interface_bn_weight = 1.0
     magnet_right.training_config.interface_ht_weight = 1.0
@@ -191,6 +211,9 @@ def main():
 
     bg_domain = sim_domain.build_background_domain(domain_name="background")
     bg_domain.training_config.pde_weight = 1.0
+    bg_domain.training_config.enable_pde_corner_damping = True
+    bg_domain.training_config.pde_corner_damping_scale = 25.0
+    bg_domain.training_config.pde_corner_damping_power = 2.0
     bg_domain.training_config.interface_weight = 1.0
     bg_domain.training_config.interface_potential_weight = 1.0
     bg_domain.training_config.interface_bn_weight = 1.0
@@ -213,6 +236,11 @@ def main():
     pinn_model.display_training_points_count()
     pinn_model.visualize_collocation_sampling(
         save_path=str(output_dir / "collocation_points_pure_xpinn.png"),
+        show=True
+    )
+    pinn_model.visualize_corner_damping(
+        resolution=200,
+        save_path=str(output_dir / "corner_damping_pure_xpinn.png"),
         show=True
     )
 
