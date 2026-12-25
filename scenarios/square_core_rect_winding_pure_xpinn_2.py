@@ -99,7 +99,7 @@ def main():
     sim_domain.y_boundaries_tuple = (-0.020, 0.020)
 
     sim_domain.boundary.physics_config.potential_value = 0.0
-    sim_domain.boundary.training_config.number_of_boundary_points = 6000
+    sim_domain.boundary.training_config.number_of_boundary_points = 2000
     sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
     pinn_model.sampler_config.dynamic_resampling = True
@@ -107,7 +107,7 @@ def main():
 
     pinn_model.visualization_config.active = True
     pinn_model.visualization_config.display_colab_frames = True
-    pinn_model.visualization_config.update_interval = 500
+    pinn_model.visualization_config.update_interval = 1000
     pinn_model.visualization_config.resolution = 150
     pinn_model.visualization_config.az_scale = "linear"
     pinn_model.visualization_config.az_vmin = None
@@ -118,9 +118,9 @@ def main():
     pinn_model.training_config.enable_linear_warmup_stage = True
     pinn_model.training_config.enable_nonlinear_adaptation_stage = True
 
-    epochs_warmup_target = 25000
+    epochs_warmup_target = 12000
     fpi_iterations = 5
-    epochs_per_fpi = 5000
+    epochs_per_fpi = 3000
     total_adam_epochs = epochs_warmup_target + fpi_iterations * epochs_per_fpi
 
     pinn_model.training_config.fpi_outer_iterations = fpi_iterations
@@ -135,12 +135,12 @@ def main():
     pinn_model.training_config.number_of_adam_epochs = total_adam_epochs
     pinn_model.training_config.linear_warmup_epochs_ratio = epochs_warmup_target / total_adam_epochs
 
-    pinn_model.training_config.adam_learning_rate = 1e-3
-    pinn_model.training_config.adam_eta_min = 5e-5
-    pinn_model.training_config.adam_lr_scheduler = "linear"
-    pinn_model.training_config.fpi_lr_begin = 2.5e-5
-    pinn_model.training_config.fpi_lr_finish = 2.5e-5
-    pinn_model.training_config.fpi_lr_scheduler = "constant"
+    pinn_model.training_config.adam_learning_rate = 5e-4
+    pinn_model.training_config.adam_eta_min = 2e-5
+    pinn_model.training_config.adam_lr_scheduler = "cosine"
+    pinn_model.training_config.fpi_lr_begin = 3e-5
+    pinn_model.training_config.fpi_lr_finish = 1e-5
+    pinn_model.training_config.fpi_lr_scheduler = "cosine"
     pinn_model.training_config.target_loss_threshold = 1e-6
     pinn_model.training_config.grad_clip_max_norm = 10.0
     pinn_model.training_config.max_non_finite_streak = 5
@@ -148,9 +148,9 @@ def main():
     pinn_model.training_config.enable_grad_norm_balance = False
     pinn_model.training_config.grad_norm_max_scale = 100.0
 
-    pinn_model.training_config.pretrain_nu_epochs = 6000
+    pinn_model.training_config.pretrain_nu_epochs = 3000
     pinn_model.training_config.pretrain_nu_lr = 5e-4
-    pinn_model.training_config.fit_nu_epochs = 6000
+    pinn_model.training_config.fit_nu_epochs = 3000
     pinn_model.training_config.fit_nu_lr = 5e-4
 
     iron_core = sim_domain.create_material_domain(
@@ -173,8 +173,8 @@ def main():
     iron_core.training_config.interface_bn_weight = 1.0
     iron_core.training_config.interface_ht_weight = 1.0
     iron_core.training_config.sampling_density_multiplier = 1.0
-    iron_core.training_config.number_of_interior_points = 5000
-    iron_core.training_config.number_of_surface_points = 5000
+    iron_core.training_config.number_of_interior_points = 2500
+    iron_core.training_config.number_of_surface_points = 2000
 
     iron_core.network_config.hidden_layers = 4
     iron_core.network_config.hidden_neurons = 128
@@ -211,8 +211,8 @@ def main():
         coil_dom.training_config.interface_bn_weight = 1.0
         coil_dom.training_config.interface_ht_weight = 1.0
         coil_dom.training_config.sampling_density_multiplier = 1.0
-        coil_dom.training_config.number_of_interior_points = 4000
-        coil_dom.training_config.number_of_surface_points = 4000
+        coil_dom.training_config.number_of_interior_points = 2000
+        coil_dom.training_config.number_of_surface_points = 1500
 
         coil_dom.network_config.hidden_layers = 4
         coil_dom.network_config.hidden_neurons = 128
@@ -233,7 +233,7 @@ def main():
     bg_domain.training_config.interface_bn_weight = 1.0
     bg_domain.training_config.interface_ht_weight = 1.0
     bg_domain.training_config.sampling_density_multiplier = 1.0
-    bg_domain.training_config.number_of_interior_points = 9000
+    bg_domain.training_config.number_of_interior_points = 4000
     bg_domain.training_config.number_of_surface_points = 0
 
     bg_domain.network_config.hidden_layers = 4
