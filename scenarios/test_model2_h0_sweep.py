@@ -39,8 +39,8 @@ plt.rcParams.update({
 })
 
 H0_BASE = 4500.0
-H0_MULTIPLIERS = [2, 3, 4, 5]
-H0_VALUES = [H0_BASE * m for m in H0_MULTIPLIERS]  # [9000.0, 13500.0, 18000.0, 22500.0]
+H0_MULTIPLIERS = [2, 5, 10, 20]
+H0_VALUES = [H0_BASE * m for m in H0_MULTIPLIERS]  # [9000.0, 22500.0, 45000.0, 90000.0]
 
 
 def create_rect_polygon(center_x, center_y, width, height):
