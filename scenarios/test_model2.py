@@ -116,10 +116,10 @@ def main():
     pinn_model.visualization_config.b_mag_vmax = 1.7
 
     pinn_model.training_config.enable_linear_warmup_stage = True
-    pinn_model.training_config.enable_nonlinear_adaptation_stage = True
+    pinn_model.training_config.enable_nonlinear_adaptation_stage = False
 
-    epochs_warmup_target = 25000
-    fpi_iterations = 5
+    epochs_warmup_target = 40000
+    fpi_iterations = 0
     epochs_per_fpi = 5000
     total_adam_epochs = epochs_warmup_target + fpi_iterations * epochs_per_fpi
 
