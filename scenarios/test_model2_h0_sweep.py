@@ -120,7 +120,7 @@ def run_single_h0(h0_value: float, multiplier: int):
     pinn_model.visualization_config.active = True
     pinn_model.visualization_config.display_colab_frames = True
     pinn_model.visualization_config.output_directory = str(vis_dir)
-    pinn_model.visualization_config.update_interval = 500
+    pinn_model.visualization_config.update_interval = 2000
     pinn_model.visualization_config.resolution = 150
     pinn_model.visualization_config.az_scale = "linear"
     pinn_model.visualization_config.az_vmin = None
