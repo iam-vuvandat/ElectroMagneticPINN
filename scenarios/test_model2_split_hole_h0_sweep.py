@@ -328,7 +328,7 @@ def run_single_h0(h0_value: float):
         "multiplier_vs_4500": round(float(h0_value) / 4500.0, 2),
         "B0": float(sim_domain.B0),
         "A0": float(sim_domain.A0),
-        "J0": float(sim_domain.J0),
+        "J0": float(h0_value) / float(sim_domain.L0),
         "checkpoint_name": run_name,
         "checkpoint_path": str(checkpoint_path),
         "output_dir": str(output_dir),
