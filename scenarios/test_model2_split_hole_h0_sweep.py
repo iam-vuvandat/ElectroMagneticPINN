@@ -1,6 +1,7 @@
 import os
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 
+import argparse
 import csv
 import gc
 import json
@@ -40,6 +41,7 @@ plt.rcParams.update({
 })
 
 H0_VALUES = [9000.0, 22500.0, 45000.0, 90000.0, 240000.0]
+SELECTED_H0 = 9000.0  # Change this value (or pass --h0 / env H0_VALUE) to run a single H0 configuration
 
 
 def create_rect_polygon(center_x, center_y, width, height):
@@ -361,12 +363,46 @@ def run_single_h0(h0_value: float):
     return summary
 
 
+def parse_target_h0_values():
+    parser = argparse.ArgumentParser(description="Run split-hole ToyModel 2 for a single H0 configuration.")
+    parser.add_argument(
+        "--h0",
+        type=float,
+        default=None,
+        help=f"Single H0 value to run (e.g., one of {H0_VALUES}). Defaults to env H0_VALUE or SELECTED_H0 ({SELECTED_H0})."
+    )
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help="Run all H0 values in H0_VALUES sequentially."
+    )
+    args, _ = parser.parse_known_args()
+
+    if args.all:
+        return list(H0_VALUES)
+    if args.h0 is not None:
+        return [float(args.h0)]
+    env_h0 = os.environ.get("H0_VALUE")
+    if env_h0 is not None and env_h0.strip() != "":
+        return [float(env_h0)]
+    return [float(SELECTED_H0)]
+
+
 def main():
-    sweep_dir = Path(parent_directory) / "test_model2_split_hole_h0_sweep_summary"
+    target_h0_values = parse_target_h0_values()
+    if len(target_h0_values) == 1:
+        h0_tag = f"h0_{int(target_h0_values[0])}"
+        sweep_dir = Path(parent_directory) / f"test_model2_split_hole_{h0_tag}_summary"
+        zip_path = Path(parent_directory) / f"square_core_split_hole_{h0_tag}_linear_results.zip"
+    else:
+        sweep_dir = Path(parent_directory) / "test_model2_split_hole_h0_sweep_summary"
+        zip_path = Path(parent_directory) / "test_model2_split_hole_h0_sweep_results.zip"
+
     sweep_dir.mkdir(parents=True, exist_ok=True)
     summaries = []
 
-    for h0_val in H0_VALUES:
+    print(f"Configured H0 run(s): {target_h0_values}")
+    for h0_val in target_h0_values:
         summaries.append(run_single_h0(h0_val))
 
     json_path = sweep_dir / "summary.json"
@@ -380,8 +416,7 @@ def main():
             writer.writeheader()
             writer.writerows(summaries)
 
-    zip_path = Path(parent_directory) / "test_model2_split_hole_h0_sweep_results.zip"
-    print(f"\nArchiving all {len(summaries)} split-hole H0 sweep runs into: {zip_path} ...")
+    print(f"\nArchiving {len(summaries)} split-hole H0 run(s) into: {zip_path} ...")
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
         for file_item in sweep_dir.rglob("*"):
             if file_item.is_file():
