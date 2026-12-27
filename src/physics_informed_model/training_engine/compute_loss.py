@@ -1,5 +1,12 @@
+import time
 import torch
 from training_engine.resolve_domain_net_key import resolve_domain_net_key
+
+
+def _sync_timer(device, enabled):
+    if enabled and device.type == "cuda" and torch.cuda.is_available():
+        torch.cuda.synchronize(device)
+    return time.perf_counter()
 
 
 SUBNETWORK_LOSS_KEYS = (
@@ -236,6 +243,11 @@ def _compute_decoupled_pair_losses(if_eval, key_a, domain_a, key_b, domain_b, pt
 def compute_loss(training_manager_instance, domains_data):
     model = training_manager_instance.model
     device = next(model.parameters()).device
+    profile_step = bool(getattr(training_manager_instance, '_profile_this_step', False))
+    t_pde_acc = 0.0
+    t_if_bg_acc = 0.0
+    t_if_shared_acc = 0.0
+    t_bc_acc = 0.0
     dummy_param = next(model.parameters())
     zero_tensor = (dummy_param * 0.0).sum()
     zero_det = zero_tensor.detach()
@@ -301,6 +313,7 @@ def compute_loss(training_manager_instance, domains_data):
             data["interior_points"] = pts
 
         if pts.shape[0] > 0:
+            _t0 = _sync_timer(device, profile_step) if profile_step else 0.0
             if not pts.requires_grad:
                 pts = pts.detach().clone().requires_grad_(True)
                 data["interior_points"] = pts
@@ -359,9 +372,12 @@ def compute_loss(training_manager_instance, domains_data):
             if net_key in domain_pde_raw:
                 domain_pde_raw[net_key] = domain_pde_raw[net_key] + pde_raw_det
                 domain_pde_weighted[net_key] = domain_pde_weighted[net_key] + pde_w_det
+            if profile_step:
+                t_pde_acc += (_sync_timer(device, True) - _t0) * 1000.0
 
         outer_pts = data.get("outer_surface_points", data.get("surface_points"))
         if outer_pts is not None and outer_pts.shape[0] > 0 and net_key != 'background':
+            _t0 = _sync_timer(device, profile_step) if profile_step else 0.0
             if outer_pts.device != device:
                 outer_pts = outer_pts.to(device)
                 data["outer_surface_points"] = outer_pts
@@ -416,10 +432,13 @@ def compute_loss(training_manager_instance, domains_data):
                     domain_bn_weighted[side_key] = domain_bn_weighted[side_key] + 0.5 * w_bn_det
                     domain_ht_raw[side_key] = domain_ht_raw[side_key] + 0.5 * ht_det
                     domain_ht_weighted[side_key] = domain_ht_weighted[side_key] + 0.5 * w_ht_det
+            if profile_step:
+                t_if_bg_acc += (_sync_timer(device, True) - _t0) * 1000.0
 
     for pair_key, pair_data in shared_dict.items():
         pts = pair_data["interface_points"]
         if pts.shape[0] > 0:
+            _t0 = _sync_timer(device, profile_step) if profile_step else 0.0
             if pts.device != device:
                 pts = pts.to(device)
                 pair_data["interface_points"] = pts
@@ -492,11 +511,14 @@ def compute_loss(training_manager_instance, domains_data):
                     domain_bn_weighted[side_key] = domain_bn_weighted[side_key] + 0.5 * w_bn_det
                     domain_ht_raw[side_key] = domain_ht_raw[side_key] + 0.5 * ht_det
                     domain_ht_weighted[side_key] = domain_ht_weighted[side_key] + 0.5 * w_ht_det
+            if profile_step:
+                t_if_shared_acc += (_sync_timer(device, True) - _t0) * 1000.0
 
     boundary_obj = getattr(sim_domain, 'boundary', None)
     bc_pts = domains_data.get("boundary_points")
 
     if boundary_obj is not None and bc_pts is not None and bc_pts.shape[0] > 0:
+        _t0 = _sync_timer(device, profile_step) if profile_step else 0.0
         pot_val_star = float(getattr(boundary_obj.physics_config, 'potential_value', 0.0)) / max(sim_domain.A0, 1e-12)
         cached_bc_groups = domains_data.get("_cached_bc_groups")
         if cached_bc_groups is None:
@@ -534,6 +556,20 @@ def compute_loss(training_manager_instance, domains_data):
                 if net_key in domain_bc_raw:
                     domain_bc_raw[net_key] = domain_bc_raw[net_key] + dom_bc_raw_det
                     domain_bc_weighted[net_key] = domain_bc_weighted[net_key] + dom_bc_w_det
+        if profile_step:
+            t_bc_acc += (_sync_timer(device, True) - _t0) * 1000.0
+
+    if profile_step:
+        prev_timings = getattr(training_manager_instance, 'last_task_timings_ms', None)
+        if not isinstance(prev_timings, dict):
+            prev_timings = {}
+        prev_timings.update({
+            "forward_pde": t_pde_acc,
+            "forward_interface_bg": t_if_bg_acc,
+            "forward_interface_shared": t_if_shared_acc,
+            "forward_bc": t_bc_acc,
+        })
+        training_manager_instance.last_task_timings_ms = prev_timings
 
     total_loss_det = total_pde_det + total_az_det + total_bn_det + total_ht_det + total_bc_det
 

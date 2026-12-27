@@ -4,6 +4,12 @@ import torch.optim as optim
 from training_engine.compute_loss import build_subnetwork_label_map
 
 
+def _sync_timer(device, enabled):
+    if enabled and device.type == "cuda" and torch.cuda.is_available():
+        torch.cuda.synchronize(device)
+    return time.perf_counter()
+
+
 def _compute_subnetwork_grad_norm(parameters):
     sq_sum = None
     for param in parameters:
@@ -124,6 +130,7 @@ def train_adam(
     max_non_finite_streak = int(getattr(t_cfg, 'max_non_finite_streak', 5))
     log_interval = int(getattr(t_cfg, 'adam_log_interval', 100))
     enable_pcgrad = bool(getattr(t_cfg, 'enable_pcgrad', True))
+    enable_task_profiling = bool(getattr(t_cfg, 'enable_task_profiling', True))
     enable_grad_norm_balance = bool(getattr(t_cfg, 'enable_grad_norm_balance', True))
     grad_norm_max_scale = float(getattr(t_cfg, 'grad_norm_max_scale', 100.0))
     target_loss_threshold = getattr(
@@ -178,8 +185,20 @@ def train_adam(
         epoch_start_time = time.perf_counter()
         training_manager_instance.global_step += 1
 
+        is_log_step = ((epoch + 1) == 1 or (epoch + 1) % log_interval == 0)
+        is_vis_frame_step = (
+            training_manager_instance.visualizer is not None
+            and (epoch + 1) % training_manager_instance.visualizer_update_interval == 0
+        )
+        profile_this_step = bool(enable_task_profiling and (is_log_step or is_vis_frame_step))
+        training_manager_instance._profile_this_step = profile_this_step
+
+        t_resample_ms = 0.0
         if dynamic_resampling and resample_fn and epoch > 0 and epoch % resample_interval == 0:
+            _t_rs = _sync_timer(device, profile_this_step) if profile_this_step else 0.0
             domains_data = resample_fn()
+            if profile_this_step:
+                t_resample_ms = (_sync_timer(device, True) - _t_rs) * 1000.0
             print(f"Adam epoch {epoch + 1:05d} | resampled collocation points")
 
         for nk in net_keys:
@@ -199,6 +218,7 @@ def train_adam(
             continue
         non_finite_streak = 0
 
+        _t_bwd = _sync_timer(device, profile_this_step) if profile_this_step else 0.0
         if enable_pcgrad:
             for nk in net_keys:
                 comp_dict = per_domain_components[nk]
@@ -221,7 +241,9 @@ def train_adam(
                         combined_losses.append(v)
             if combined_losses:
                 torch.stack(combined_losses).sum().backward()
+        t_backward_ms = (_sync_timer(device, True) - _t_bwd) * 1000.0 if profile_this_step else 0.0
 
+        _t_opt = _sync_timer(device, profile_this_step) if profile_this_step else 0.0
         window_steps += 1
         step_grad_mean_tensors = {}
         for nk in net_keys:
@@ -242,15 +264,12 @@ def train_adam(
         for nk in net_keys:
             training_manager_instance.optimizers_adam[nk].step()
             schedulers_adam[nk].step()
+        t_optim_ms = (_sync_timer(device, True) - _t_opt) * 1000.0 if profile_this_step else 0.0
 
         epoch_elapsed = time.perf_counter() - epoch_start_time
         training_manager_instance.completed_adam_epochs = epoch + 1
 
-        is_log_step = ((epoch + 1) == 1 or (epoch + 1) % log_interval == 0)
-        is_vis_frame_step = (
-            training_manager_instance.visualizer is not None
-            and (epoch + 1) % training_manager_instance.visualizer_update_interval == 0
-        )
+        _t_log = time.perf_counter() if profile_this_step else 0.0
         need_breakdown = (
             is_log_step
             or is_vis_frame_step
@@ -276,6 +295,18 @@ def train_adam(
             bd = None
             current_loss_value = total_loss_det.item() if target_loss_threshold is not None else None
 
+        if profile_this_step:
+            timings_ms = getattr(training_manager_instance, 'last_task_timings_ms', None)
+            if not isinstance(timings_ms, dict):
+                timings_ms = {}
+            timings_ms["resample"] = t_resample_ms
+            timings_ms["backward"] = t_backward_ms
+            timings_ms["optim_step"] = t_optim_ms
+            timings_ms["logging_vis"] = (time.perf_counter() - _t_log) * 1000.0
+            training_manager_instance.last_task_timings_ms = timings_ms
+        else:
+            timings_ms = None
+
         if training_manager_instance.visualizer:
             training_manager_instance.visualizer.record_history(
                 training_manager_instance.global_step,
@@ -283,7 +314,8 @@ def train_adam(
                 loss_breakdown=bd,
                 subnetwork_loss_breakdown=sub_loss_bd,
                 subnetwork_grad_mean=sub_grad_mean,
-                subnetwork_norm_ratios=sub_norm_ratios
+                subnetwork_norm_ratios=sub_norm_ratios,
+                task_timings_ms=timings_ms
             )
 
         reached_target = (

@@ -258,7 +258,7 @@ def save_frame(
         subnet_labels = list(build_subnetwork_label_map(model).values())
     num_subnets = len(subnet_labels)
     extra_rows = (num_subnets + 1) // 2
-    total_rows = 5 + extra_rows
+    total_rows = 6 + extra_rows
     fig_height = 5 * total_rows
 
     fig = plt.figure(figsize=(28, fig_height))
@@ -641,7 +641,7 @@ def save_frame(
 
     subnetwork_axes_entries = []
     for s_idx, lbl in enumerate(subnet_labels):
-        row_idx = 5 + (s_idx // 2)
+        row_idx = 6 + (s_idx // 2)
         base_col = (s_idx % 2) * 6
         dom_color = _get_subnetwork_color(s_idx, num_subnets)
 
@@ -734,6 +734,70 @@ def save_frame(
             (f"subnetwork_{lbl}_normalized_ratios", ax_dr, None),
         ])
 
+    # Row 5: Task timing breakdown (latest bar chart + history trend)
+    task_keys = list(getattr(visualizer_instance, 'task_timing_keys', [
+        "resample", "forward_pde", "forward_interface_bg", "forward_interface_shared",
+        "forward_bc", "backward", "optim_step", "logging_vis"
+    ]))
+    task_steps = getattr(visualizer_instance, 'task_timing_steps', [])
+    task_hist = getattr(visualizer_instance, 'task_timing_history', {})
+    last_timings = getattr(visualizer_instance, 'last_task_timings_ms', {}) or {}
+    task_colors = {
+        "resample": "#7f7f7f",
+        "forward_pde": "#1f77b4",
+        "forward_interface_bg": "#ff7f0e",
+        "forward_interface_shared": "#e377c2",
+        "forward_bc": "#9467bd",
+        "backward": "#d62728",
+        "optim_step": "#2ca02c",
+        "logging_vis": "#17becf",
+    }
+
+    ax_tbar = fig.add_subplot(gs[5, 0:6])
+    bar_vals = [float(last_timings.get(k, 0.0)) for k in task_keys]
+    bar_sum = sum(bar_vals)
+    y_pos = np.arange(len(task_keys))
+    bars = ax_tbar.barh(
+        y_pos, bar_vals,
+        color=[task_colors.get(k, "#555555") for k in task_keys],
+        alpha=0.88
+    )
+    ax_tbar.set_yticks(y_pos)
+    ax_tbar.set_yticklabels(task_keys, fontsize=9)
+    ax_tbar.invert_yaxis()
+    ax_tbar.set_xlabel("Time per epoch (ms)")
+    ax_tbar.set_title(f"Task timing breakdown (latest total: {bar_sum:.1f} ms)", fontsize=11, fontweight='bold')
+    ax_tbar.grid(True, axis='x', ls="--", alpha=0.3)
+    if bar_sum > 0.0:
+        x_lim_max = max(bar_vals) * 1.28
+        ax_tbar.set_xlim(0.0, max(x_lim_max, 1.0))
+        for rect, val in zip(bars, bar_vals):
+            pct = 100.0 * val / bar_sum
+            ax_tbar.text(
+                val + 0.015 * x_lim_max,
+                rect.get_y() + rect.get_height() / 2.0,
+                f"{val:.1f} ms ({pct:.1f}%)",
+                va='center', fontsize=8.5
+            )
+
+    ax_thist = fig.add_subplot(gs[5, 6:12])
+    if task_steps:
+        for k in task_keys:
+            vals = task_hist.get(k, [])
+            if len(vals) == len(task_steps) and max(vals) > 0.0:
+                ax_thist.plot(
+                    task_steps, vals,
+                    label=k,
+                    color=task_colors.get(k, "#555555"),
+                    linewidth=1.25,
+                    **({'marker': 'o', 'markersize': 3} if len(task_steps) == 1 else {})
+                )
+        ax_thist.legend(loc="upper right", fontsize=8.0, ncol=2)
+    ax_thist.set_title("Task timing history (ms / profiled epoch)", fontsize=11, fontweight='bold')
+    ax_thist.set_xlabel("Step")
+    ax_thist.set_ylabel("Time (ms)")
+    ax_thist.grid(True, which="both", ls="--", alpha=0.25)
+
     fig.suptitle(f"Training process: Step {epoch}; FPI step {fpi_step}", fontsize=16)
     top_rect = max(0.95, 1.0 - 0.65 / float(fig_height))
     plt.tight_layout(rect=[0, 0, 1, top_rect])
@@ -761,6 +825,8 @@ def save_frame(
             ("16_all_subnetworks_mean_gradient", axs[3][3], None),
             ("17_pde_corner_damping_map", ax_pde_damp, cbar_pde_damp),
             ("18_interface_corner_damping_map", ax_if_damp, cbar_if_damp),
+            ("19_task_timing_breakdown", ax_tbar, None),
+            ("20_task_timing_history", ax_thist, None),
         ] + subnetwork_axes_entries
         visualizer_instance.subplot_paths = _save_individual_subplots(
             fig, named_axes, visualizer_instance.output_directory, dpi=getattr(vis_cfg, 'subplot_dpi', 200)

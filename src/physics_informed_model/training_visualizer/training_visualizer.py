@@ -43,6 +43,20 @@ class TrainingVisualizer:
         self.subnetwork_grad_mean_history = {}
         self.subnetwork_norm_ratio_history = {}
 
+        self.task_timing_keys = [
+            "resample",
+            "forward_pde",
+            "forward_interface_bg",
+            "forward_interface_shared",
+            "forward_bc",
+            "backward",
+            "optim_step",
+            "logging_vis",
+        ]
+        self.task_timing_steps = []
+        self.task_timing_history = {k: [] for k in self.task_timing_keys}
+        self.last_task_timings_ms = {}
+
         model = getattr(self.electro_magnetic_pinn, 'pinn_architecture_instance', None)
         for lbl in build_subnetwork_label_map(model).values():
             self._ensure_subnetwork_slot(lbl, pad_len=0)
@@ -87,7 +101,8 @@ class TrainingVisualizer:
         loss_breakdown=None,
         subnetwork_loss_breakdown=None,
         subnetwork_grad_mean=None,
-        subnetwork_norm_ratios=None
+        subnetwork_norm_ratios=None,
+        task_timings_ms=None
     ):
         tm = getattr(self.electro_magnetic_pinn, 'training_manager_instance', None)
         if loss_breakdown is None:
@@ -152,6 +167,14 @@ class TrainingVisualizer:
             r_hist = self.subnetwork_norm_ratio_history[lbl]
             for rk in SUBNETWORK_RATIO_KEYS:
                 r_hist[rk].append(max(float(r_entry.get(rk, 1e-16)), 1e-16))
+
+        if isinstance(task_timings_ms, dict) and task_timings_ms:
+            self.last_task_timings_ms = {
+                k: float(task_timings_ms.get(k, 0.0)) for k in self.task_timing_keys
+            }
+            self.task_timing_steps.append(int(epoch))
+            for k in self.task_timing_keys:
+                self.task_timing_history[k].append(self.last_task_timings_ms[k])
 
     def save_frame(
         self,
