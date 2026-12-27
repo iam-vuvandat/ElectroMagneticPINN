@@ -49,7 +49,7 @@ def create_rect_polygon(center_x, center_y, width, height):
 def main():
     output_dir = Path(parent_directory) / "figure_square_core_rect_winding_split_hole"
     output_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_name = "square_core_split_hole_autoscale_source_15k"
+    checkpoint_name = "square_core_split_hole_autoscale_source_15k_pts13"
 
     outer_side = 0.020
     inner_side = 0.012
@@ -97,7 +97,7 @@ def main():
     sim_domain.y_boundaries_tuple = (-0.020, 0.020)
 
     sim_domain.boundary.physics_config.potential_value = 0.0
-    sim_domain.boundary.training_config.number_of_boundary_points = 6000
+    sim_domain.boundary.training_config.number_of_boundary_points = 2000
     sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
     pinn_model.sampler_config.dynamic_resampling = True
@@ -171,8 +171,8 @@ def main():
     iron_core.training_config.interface_bn_weight = 1.0
     iron_core.training_config.interface_ht_weight = 1.0
     iron_core.training_config.sampling_density_multiplier = 1.0
-    iron_core.training_config.number_of_interior_points = 5000
-    iron_core.training_config.number_of_surface_points = 5000
+    iron_core.training_config.number_of_interior_points = 1667
+    iron_core.training_config.number_of_surface_points = 1667
 
     iron_core.network_config.hidden_layers = 4
     iron_core.network_config.hidden_neurons = 128
@@ -210,7 +210,7 @@ def main():
     air_hole.training_config.interface_bn_weight = 1.0
     air_hole.training_config.interface_ht_weight = 1.0
     air_hole.training_config.sampling_density_multiplier = 1.0
-    air_hole.training_config.number_of_interior_points = 9000
+    air_hole.training_config.number_of_interior_points = 3000
     air_hole.training_config.number_of_surface_points = 0
 
     air_hole.network_config.hidden_layers = 4
@@ -241,8 +241,8 @@ def main():
         coil_dom.training_config.interface_bn_weight = 1.0
         coil_dom.training_config.interface_ht_weight = 1.0
         coil_dom.training_config.sampling_density_multiplier = 1.0
-        coil_dom.training_config.number_of_interior_points = 4000
-        coil_dom.training_config.number_of_surface_points = 4000
+        coil_dom.training_config.number_of_interior_points = 1333
+        coil_dom.training_config.number_of_surface_points = 1333
 
         coil_dom.network_config.hidden_layers = 4
         coil_dom.network_config.hidden_neurons = 128
@@ -263,7 +263,7 @@ def main():
     bg_domain.training_config.interface_bn_weight = 1.0
     bg_domain.training_config.interface_ht_weight = 1.0
     bg_domain.training_config.sampling_density_multiplier = 1.0
-    bg_domain.training_config.number_of_interior_points = 9000
+    bg_domain.training_config.number_of_interior_points = 3000
     bg_domain.training_config.number_of_surface_points = 0
 
     bg_domain.network_config.hidden_layers = 4
