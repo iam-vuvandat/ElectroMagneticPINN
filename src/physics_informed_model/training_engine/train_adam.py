@@ -123,6 +123,7 @@ def train_adam(
     max_clip_norm = float(getattr(t_cfg, 'grad_clip_max_norm', 1.0))
     max_non_finite_streak = int(getattr(t_cfg, 'max_non_finite_streak', 5))
     log_interval = int(getattr(t_cfg, 'adam_log_interval', 100))
+    enable_pcgrad = bool(getattr(t_cfg, 'enable_pcgrad', True))
     enable_grad_norm_balance = bool(getattr(t_cfg, 'enable_grad_norm_balance', True))
     grad_norm_max_scale = float(getattr(t_cfg, 'grad_norm_max_scale', 100.0))
     target_loss_threshold = getattr(
@@ -198,18 +199,28 @@ def train_adam(
             continue
         non_finite_streak = 0
 
-        for nk in net_keys:
-            comp_dict = per_domain_components[nk]
-            active_losses = [
-                v for v in comp_dict.values()
-                if v.requires_grad and torch.isfinite(v).item() and v.detach().item() > 0.0
-            ]
-            _apply_pcgrad_to_subnetwork(
-                active_losses,
-                sub_params_map[nk],
-                enable_grad_norm_balance=enable_grad_norm_balance,
-                max_scale=grad_norm_max_scale
-            )
+        if enable_pcgrad:
+            for nk in net_keys:
+                comp_dict = per_domain_components[nk]
+                active_losses = [
+                    v for v in comp_dict.values()
+                    if v.requires_grad and torch.isfinite(v).item() and v.detach().item() > 0.0
+                ]
+                _apply_pcgrad_to_subnetwork(
+                    active_losses,
+                    sub_params_map[nk],
+                    enable_grad_norm_balance=enable_grad_norm_balance,
+                    max_scale=grad_norm_max_scale
+                )
+        else:
+            combined_losses = []
+            for nk in net_keys:
+                comp_dict = per_domain_components[nk]
+                for v in comp_dict.values():
+                    if v.requires_grad and torch.isfinite(v).item() and v.detach().item() > 0.0:
+                        combined_losses.append(v)
+            if combined_losses:
+                torch.stack(combined_losses).sum().backward()
 
         window_steps += 1
         step_grad_mean_tensors = {}
