@@ -69,11 +69,31 @@ def _extract_current_magnitude(domain):
     return abs(float(current_cfg))
 
 
+def _extract_current_density_magnitude(domain):
+    current_cfg = getattr(domain.physics_config, "current", 0.0)
+    if callable(current_cfg):
+        outline = getattr(domain.geometry_config, "outline", None)
+        if outline is not None and len(outline) >= 3:
+            sample_pts = torch.tensor(outline, dtype=torch.float32)
+            j_vals = current_cfg(sample_pts).view(-1)
+            return float(torch.max(torch.abs(j_vals)).item())
+        return 0.0
+    jz = abs(float(getattr(domain, "current_density", 0.0)))
+    if jz > 0.0:
+        return jz
+    area = float(getattr(domain, "section_area", 0.0))
+    if area > 0.0:
+        return abs(float(current_cfg)) / area
+    return 0.0
+
+
 def compute_auto_scale(simulation_domain_instance):
     p_cfg = simulation_domain_instance.physics_config
+    mode = str(getattr(p_cfg, "auto_scale_mode", "source")).strip().lower()
     box_factor = float(getattr(p_cfg, "auto_scale_box_factor", 1.5))
     field_factor = float(getattr(p_cfg, "auto_scale_field_factor", 1.5))
     corner_factor = float(getattr(p_cfg, "auto_scale_corner_factor", 1.25))
+    scale_box = bool(getattr(p_cfg, "auto_scale_box", True))
 
     material_domains = [
         d for d in simulation_domain_instance.domains_list
@@ -86,7 +106,7 @@ def compute_auto_scale(simulation_domain_instance):
         if verts is not None and verts.shape[0] > 0:
             all_verts_list.append(verts)
 
-    if all_verts_list:
+    if scale_box and all_verts_list:
         all_verts = np.vstack(all_verts_list)
         x_min = float(np.min(all_verts[:, 0]))
         x_max = float(np.max(all_verts[:, 0]))
@@ -108,6 +128,7 @@ def compute_auto_scale(simulation_domain_instance):
 
             p_cfg.scale_L0 = float(half_box)
 
+    L0_val = float(simulation_domain_instance.L0)
     max_hc = 0.0
     max_h_coil = 0.0
 
@@ -116,16 +137,27 @@ def compute_auto_scale(simulation_domain_instance):
         if hc_mag > max_hc:
             max_hc = hc_mag
 
-        curr_mag = _extract_current_magnitude(dom)
-        if curr_mag > 0.0:
-            perimeter = _compute_outline_perimeter(dom)
-            if perimeter > 1e-12:
-                h_coil = corner_factor * (curr_mag / perimeter)
+        if mode == "source":
+            jz_mag = _extract_current_density_magnitude(dom)
+            if jz_mag > 0.0:
+                h_coil = jz_mag * L0_val
                 if h_coil > max_h_coil:
                     max_h_coil = h_coil
+        else:
+            curr_mag = _extract_current_magnitude(dom)
+            if curr_mag > 0.0:
+                perimeter = _compute_outline_perimeter(dom)
+                if perimeter > 1e-12:
+                    h_coil = corner_factor * (curr_mag / perimeter)
+                    if h_coil > max_h_coil:
+                        max_h_coil = h_coil
 
-    h0_magnet = field_factor * max_hc
-    h0_current = field_factor * max_h_coil
+    if mode == "source":
+        h0_magnet = max_hc
+        h0_current = max_h_coil
+    else:
+        h0_magnet = field_factor * max_hc
+        h0_current = field_factor * max_h_coil
     h0_est = max(h0_magnet, h0_current)
 
     if h0_est > 0.0:
@@ -136,7 +168,7 @@ def compute_auto_scale(simulation_domain_instance):
     xb = simulation_domain_instance.x_boundaries_tuple
     yb = simulation_domain_instance.y_boundaries_tuple
     print(
-        f"Auto-scaling applied: "
+        f"Auto-scaling applied (mode='{mode}'): "
         f"x_bounds = ({xb[0]:.6g}, {xb[1]:.6g}), y_bounds = ({yb[0]:.6g}, {yb[1]:.6g}), "
         f"L0 = {simulation_domain_instance.L0:.6g} m, "
         f"H0_magnet = {h0_magnet:.6g} A/m, H0_current = {h0_current:.6g} A/m, "
