@@ -49,7 +49,7 @@ def create_rect_polygon(center_x, center_y, width, height):
 def main():
     output_dir = Path(parent_directory) / "figure_square_core_rect_winding_split_hole"
     output_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_name = "square_core_rect_winding_split_hole_h0_4500_linear"
+    checkpoint_name = "square_core_split_hole_autoscale_source_15k"
 
     outer_side = 0.020
     inner_side = 0.012
@@ -116,7 +116,7 @@ def main():
     pinn_model.training_config.enable_linear_warmup_stage = True
     pinn_model.training_config.enable_nonlinear_adaptation_stage = False
 
-    epochs_warmup_target = 40000
+    epochs_warmup_target = 15000
     fpi_iterations = 0
     epochs_per_fpi = 5000
     total_adam_epochs = epochs_warmup_target + fpi_iterations * epochs_per_fpi
