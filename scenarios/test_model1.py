@@ -38,7 +38,7 @@ plt.rcParams.update({
 def main():
     output_dir = Path(parent_directory) / "figure_pure_xpinn_simulation"
     output_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_name = "toymodel1_pure_xpinn"
+    checkpoint_name = "toymodel1_pure_xpinn_fpi_paper"
 
     yoke_outline = [[-0.06, -0.03], [0.06, -0.03], [0.06, 0.0], [-0.06, 0.0]]
     magnet_left_outline = [[-0.05, 0.0], [-0.005, 0.0], [-0.005, 0.018], [-0.05, 0.018]]
@@ -72,7 +72,7 @@ def main():
 
     pinn_model.visualization_config.active = True
     pinn_model.visualization_config.display_colab_frames = True
-    pinn_model.visualization_config.update_interval = 500
+    pinn_model.visualization_config.update_interval = 2000
     pinn_model.visualization_config.resolution = 150
     pinn_model.visualization_config.az_scale = "linear"
     pinn_model.visualization_config.az_vmin = None
@@ -81,20 +81,23 @@ def main():
     pinn_model.visualization_config.b_mag_vmax = 1.7
 
     pinn_model.training_config.enable_linear_warmup_stage = True
-    pinn_model.training_config.enable_nonlinear_adaptation_stage = False
+    pinn_model.training_config.enable_nonlinear_adaptation_stage = True
 
-    epochs_warmup_target = 40000
-    fpi_iterations = 0
+    epochs_warmup_target = 20000
+    fpi_max_iterations = 10
     epochs_per_fpi = 5000
-    total_adam_epochs = epochs_warmup_target + (fpi_iterations * epochs_per_fpi)
+    total_adam_epochs = epochs_warmup_target + (fpi_max_iterations * epochs_per_fpi)
 
-    pinn_model.training_config.fpi_outer_iterations = fpi_iterations
+    pinn_model.training_config.fpi_max_iterations = fpi_max_iterations
+    pinn_model.training_config.epochs_per_fpi = epochs_per_fpi
     pinn_model.training_config.fpi_initial_alpha_damping = 0.5
     pinn_model.training_config.fpi_alpha_damping = 0.5
-    pinn_model.training_config.fpi_tolerance = 1e-6
+    pinn_model.training_config.fpi_tolerance = 1e-2
+    pinn_model.training_config.fpi_b_tolerance = 1e-2
+    pinn_model.training_config.fpi_patience = 2
     pinn_model.training_config.enable_fpi_l2_evaluation = True
     pinn_model.training_config.fpi_eval_points_per_domain = 3000
-    pinn_model.training_config.fpi_convergence_metric = "mu_r"
+    pinn_model.training_config.fpi_convergence_metric = "bh_mu_r"
     pinn_model.training_config.fpi_net_fit_tolerance = 3e-2
 
     pinn_model.training_config.number_of_adam_epochs = total_adam_epochs
@@ -110,6 +113,7 @@ def main():
     pinn_model.training_config.grad_clip_max_norm = 10.0
     pinn_model.training_config.max_non_finite_streak = 5
     pinn_model.training_config.adam_log_interval = 50
+    pinn_model.training_config.enable_pcgrad = True
     pinn_model.training_config.enable_grad_norm_balance = False
     pinn_model.training_config.grad_norm_max_scale = 100.0
 

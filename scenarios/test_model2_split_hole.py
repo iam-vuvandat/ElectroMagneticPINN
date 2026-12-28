@@ -49,7 +49,7 @@ def create_rect_polygon(center_x, center_y, width, height):
 def main():
     output_dir = Path(parent_directory) / "figure_square_core_rect_winding_split_hole"
     output_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_name = "square_core_split_hole_autoscale_source_20k_pcgrad"
+    checkpoint_name = "toymodel2_split_hole_fpi_paper"
 
     outer_side = 0.020
     inner_side = 0.012
@@ -82,7 +82,7 @@ def main():
     core_material_name = "steel_1008"
     coil_material_name = "copper"
 
-    print("Step 1 of 4: Setting up Pure XPINN model with dedicated 'air_hole' sub-network (H0 = 4500, FPI off).")
+    print("Step 1 of 4: Setting up Pure XPINN model with dedicated 'air_hole' sub-network (auto_scale=source, PCGrad=True, FPI=on).")
     pinn_model = ElectroMagneticPINN()
     sim_domain = pinn_model.simulation_domain_engine_instance
 
@@ -114,20 +114,23 @@ def main():
     pinn_model.visualization_config.b_mag_vmax = 1.7
 
     pinn_model.training_config.enable_linear_warmup_stage = True
-    pinn_model.training_config.enable_nonlinear_adaptation_stage = False
+    pinn_model.training_config.enable_nonlinear_adaptation_stage = True
 
     epochs_warmup_target = 20000
-    fpi_iterations = 0
+    fpi_max_iterations = 10
     epochs_per_fpi = 5000
-    total_adam_epochs = epochs_warmup_target + fpi_iterations * epochs_per_fpi
+    total_adam_epochs = epochs_warmup_target + fpi_max_iterations * epochs_per_fpi
 
-    pinn_model.training_config.fpi_outer_iterations = fpi_iterations
+    pinn_model.training_config.fpi_max_iterations = fpi_max_iterations
+    pinn_model.training_config.epochs_per_fpi = epochs_per_fpi
     pinn_model.training_config.fpi_initial_alpha_damping = 0.5
     pinn_model.training_config.fpi_alpha_damping = 0.5
-    pinn_model.training_config.fpi_tolerance = 1e-6
+    pinn_model.training_config.fpi_tolerance = 1e-2
+    pinn_model.training_config.fpi_b_tolerance = 1e-2
+    pinn_model.training_config.fpi_patience = 2
     pinn_model.training_config.enable_fpi_l2_evaluation = True
     pinn_model.training_config.fpi_eval_points_per_domain = 3000
-    pinn_model.training_config.fpi_convergence_metric = "mu_r"
+    pinn_model.training_config.fpi_convergence_metric = "bh_mu_r"
     pinn_model.training_config.fpi_net_fit_tolerance = 3e-2
 
     pinn_model.training_config.number_of_adam_epochs = total_adam_epochs
