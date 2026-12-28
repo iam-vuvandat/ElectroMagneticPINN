@@ -58,7 +58,7 @@ def execute_training_process(pinn_instance):
         initial_alpha_damp = float(getattr(t_cfg, 'fpi_initial_alpha_damping', 1.0))
         alpha_damp = float(getattr(t_cfg, 'fpi_alpha_damping', 0.3))
         enable_backtracking = bool(getattr(t_cfg, 'fpi_enable_backtracking', True))
-        relaxation_decay = float(getattr(t_cfg, 'fpi_relaxation_decay', 0.6))
+        relaxation_decay = float(getattr(t_cfg, 'fpi_relaxation_decay', 0.5))
         min_alpha_damp = float(getattr(t_cfg, 'fpi_min_alpha_damping', 0.1))
         backtrack_ratio = float(getattr(t_cfg, 'fpi_backtrack_ratio', 1.15))
         divergence_ratio = float(getattr(t_cfg, 'fpi_divergence_ratio', 2.0))

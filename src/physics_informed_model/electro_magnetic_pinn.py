@@ -45,7 +45,7 @@ class ElectroMagneticPINN:
             fpi_initial_alpha_damping=1.0,
             fpi_alpha_damping=0.3,
             fpi_enable_backtracking=True,
-            fpi_relaxation_decay=0.6,
+            fpi_relaxation_decay=0.5,
             fpi_min_alpha_damping=0.1,
             fpi_backtrack_ratio=1.15,
             fpi_divergence_ratio=2.0,
