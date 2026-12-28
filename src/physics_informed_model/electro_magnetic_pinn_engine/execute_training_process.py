@@ -41,13 +41,24 @@ def execute_training_process(pinn_instance):
     enable_fpi_l2 = bool(getattr(t_cfg, 'enable_fpi_l2_evaluation', True))
 
     if getattr(t_cfg, 'enable_nonlinear_adaptation_stage', True) and epochs_adaptation > 0:
-        fpi_iters = int(getattr(t_cfg, 'fpi_outer_iterations', 10))
+        fpi_max_iters = getattr(t_cfg, 'fpi_max_iterations', None)
+        if fpi_max_iters is None:
+            fpi_max_iters = getattr(t_cfg, 'fpi_outer_iterations', 10)
+        fpi_max_iters = int(fpi_max_iters)
+
         initial_alpha_damp = float(getattr(t_cfg, 'fpi_initial_alpha_damping', 1.0))
         alpha_damp = float(getattr(t_cfg, 'fpi_alpha_damping', 0.3))
-        fpi_tol = float(getattr(t_cfg, 'fpi_tolerance', 1e-5))
+        fpi_tol = float(getattr(t_cfg, 'fpi_tolerance', 1e-2))
+        fpi_b_tol = float(getattr(t_cfg, 'fpi_b_tolerance', 1e-2))
         fpi_net_fit_tol = float(getattr(t_cfg, 'fpi_net_fit_tolerance', 1e-2))
-        fpi_metric_mode = str(getattr(t_cfg, 'fpi_convergence_metric', 'mu_r')).lower()
-        epochs_per_fpi = max(1, epochs_adaptation // fpi_iters)
+        fpi_patience = max(1, int(getattr(t_cfg, 'fpi_patience', 2)))
+        fpi_metric_mode = str(getattr(t_cfg, 'fpi_convergence_metric', 'bh_mu_r')).lower()
+
+        explicit_epochs_per_fpi = getattr(t_cfg, 'epochs_per_fpi', None)
+        if explicit_epochs_per_fpi is not None:
+            epochs_per_fpi = max(1, int(explicit_epochs_per_fpi))
+        else:
+            epochs_per_fpi = max(1, epochs_adaptation // max(1, fpi_max_iters))
 
         fpi_lr_begin = getattr(t_cfg, 'fpi_lr_begin', None)
         if fpi_lr_begin is None:
@@ -66,14 +77,16 @@ def execute_training_process(pinn_instance):
                 tm.fpi_tracker.initialize()
 
         print(
-            f"\nStage 1B: Fixed-point iteration outer loop ({fpi_iters} iterations, "
-            f"{epochs_per_fpi} epochs per iteration, learning rate: {fpi_lr_begin} to {fpi_lr_finish}, "
-            f"scheduler: {fpi_lr_scheduler})."
+            f"\nStage 1B: Fixed-point iteration outer loop (max {fpi_max_iters} iterations, "
+            f"{epochs_per_fpi} epochs per iteration, metric: {fpi_metric_mode}, "
+            f"tol: {fpi_tol:.2e}, b_tol: {fpi_b_tol:.2e}, patience: {fpi_patience}, "
+            f"learning rate: {fpi_lr_begin} to {fpi_lr_finish}, scheduler: {fpi_lr_scheduler})."
         )
-        for f_iter in range(fpi_iters):
+        converged_streak = 0
+        for f_iter in range(fpi_max_iters):
             tm.current_fpi_step = f_iter + 1
             current_alpha_damp = initial_alpha_damp if f_iter == 0 else alpha_damp
-            print(f"\nFixed-point iteration {f_iter + 1} of {fpi_iters} (damping factor = {current_alpha_damp}).")
+            print(f"\nFixed-point iteration {f_iter + 1} of max {fpi_max_iters} (damping factor = {current_alpha_damp}).")
 
             if enable_fpi_l2 and getattr(tm, 'fpi_tracker', None) is not None:
                 tm.fpi_tracker.snapshot_before_fpi_step()
@@ -91,30 +104,57 @@ def execute_training_process(pinn_instance):
                     fpi_step=f_iter + 1,
                     net_fit_metrics=net_fit_dict
                 )
-                print(
-                    f"Outer FPI iteration {f_iter + 1} (damping = {current_alpha_damp}): "
-                    f"max reluctivity difference = {max_diff:.4e}, max FPI relative L2 (mu_r) = {max_fpi_mu:.4e}, max FPI relative L2 (nu_star) = {max_fpi_nu:.4e}."
-                )
-                if fpi_metric_mode == 'nu_star':
+                summary = getattr(tm.fpi_tracker, 'last_summary', {})
+                max_bh_mu = float(summary.get('max_bh_rel_l2_mu', max_fpi_mu))
+                max_bh_nu = float(summary.get('max_bh_rel_l2_nu', max_fpi_nu))
+                max_b_rel = float(summary.get('max_b_rel_l2', float('nan')))
+                b_ok = (max_b_rel == max_b_rel) and (max_b_rel < fpi_b_tol)
+
+                if fpi_metric_mode == 'bh_nu_star':
+                    convergence_metric = max_bh_nu
+                    net_fit_ok = max_net_fit_nu < fpi_net_fit_tol
+                elif fpi_metric_mode == 'bh_mu_r':
+                    convergence_metric = max_bh_mu
+                    net_fit_ok = max_net_fit_mu < fpi_net_fit_tol
+                elif fpi_metric_mode == 'nu_star':
                     convergence_metric = max_fpi_nu
                     net_fit_ok = max_net_fit_nu < fpi_net_fit_tol
                 elif fpi_metric_mode == 'max_diff':
                     convergence_metric = max_diff
                     net_fit_ok = True
+                    b_ok = True
                 else:
                     convergence_metric = max_fpi_mu
                     net_fit_ok = max_net_fit_mu < fpi_net_fit_tol
+
+                b_disp = f"{max_b_rel:.4e}" if max_b_rel == max_b_rel else "n/a"
+                print(
+                    f"Outer FPI iteration {f_iter + 1} (damping = {current_alpha_damp}): "
+                    f"metric({fpi_metric_mode}) = {convergence_metric:.4e}, "
+                    f"max |B| change L2 = {b_disp}, "
+                    f"max BH residual L2(mu_r/nu*) = {max_bh_mu:.4e}/{max_bh_nu:.4e}, "
+                    f"max reluctivity diff = {max_diff:.4e}."
+                )
             else:
                 print(f"Outer FPI iteration {f_iter + 1} (damping = {current_alpha_damp}): max reluctivity difference = {max_diff:.4e}.")
                 convergence_metric = max_diff
                 net_fit_ok = True
+                b_ok = True
 
-            if f_iter > 0 and convergence_metric < fpi_tol and net_fit_ok:
+            if f_iter > 0 and convergence_metric < fpi_tol and b_ok and net_fit_ok:
+                converged_streak += 1
                 print(
-                    f"FPI converged early at iteration {f_iter + 1} "
-                    f"(metric = {convergence_metric:.4e} < tolerance = {fpi_tol:.4e})."
+                    f"FPI convergence criterion met ({converged_streak}/{fpi_patience}): "
+                    f"metric = {convergence_metric:.4e} < {fpi_tol:.4e}."
                 )
-                break
+                if converged_streak >= fpi_patience:
+                    print(
+                        f"FPI converged early at iteration {f_iter + 1} "
+                        f"(metric = {convergence_metric:.4e} < tolerance = {fpi_tol:.4e}, patience = {fpi_patience})."
+                    )
+                    break
+            else:
+                converged_streak = 0
 
             domains_data = tm.train_adam(
                 epochs=epochs_per_fpi,

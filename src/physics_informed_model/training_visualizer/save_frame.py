@@ -753,7 +753,7 @@ def save_frame(
         "logging_vis": "#17becf",
     }
 
-    ax_tbar = fig.add_subplot(gs[5, 0:6])
+    ax_tbar = fig.add_subplot(gs[5, 0:4])
     bar_vals = [float(last_timings.get(k, 0.0)) for k in task_keys]
     bar_sum = sum(bar_vals)
     y_pos = np.arange(len(task_keys))
@@ -780,7 +780,7 @@ def save_frame(
                 va='center', fontsize=8.5
             )
 
-    ax_thist = fig.add_subplot(gs[5, 6:12])
+    ax_thist = fig.add_subplot(gs[5, 4:8])
     if task_steps:
         for k in task_keys:
             vals = task_hist.get(k, [])
@@ -797,6 +797,57 @@ def save_frame(
     ax_thist.set_xlabel("Step")
     ax_thist.set_ylabel("Time (ms)")
     ax_thist.grid(True, which="both", ls="--", alpha=0.25)
+
+    # Row 5 (right): FPI L2 convergence history across nonlinear domains
+    ax_fpi = fig.add_subplot(gs[5, 8:12])
+    tm_obj = getattr(visualizer_instance.electro_magnetic_pinn, 'training_manager_instance', None)
+    tracker = getattr(tm_obj, 'fpi_tracker', None)
+    fpi_hist = getattr(tracker, 'history', {}) if tracker is not None else {}
+    t_cfg_vis = getattr(visualizer_instance.electro_magnetic_pinn, 'training_config', None)
+    fpi_tol_vis = float(getattr(t_cfg_vis, 'fpi_tolerance', 1e-2))
+
+    series_specs = [
+        ("bh_rel_l2_mu", r"BH residual $L_2$ ($\mu_r$)", "#d62728", "-", 1.8, 0.95),
+        ("bh_rel_l2_nu", r"BH residual $L_2$ ($\nu^*$)", "#1f77b4", "--", 1.5, 0.90),
+        ("b_rel_l2", r"$|B|$ change $L_2$", "#2ca02c", "-", 1.5, 0.90),
+        ("fpi_rel_l2_mu", r"FPI step $L_2$ ($\mu_r$)", "#ff7f0e", ":", 1.2, 0.70),
+        ("net_rel_l2_mu", r"$\nu$-net fit $L_2$ ($\mu_r$)", "#9467bd", "-.", 1.2, 0.75),
+    ]
+    plotted_fpi = False
+    if fpi_hist:
+        max_len = max((len(d.get("bh_rel_l2_mu", d.get("fpi_rel_l2_mu", []))) for d in fpi_hist.values()), default=0)
+        if max_len > 0:
+            x_fpi = list(range(1, max_len + 1))
+            fpi_marker = {'marker': 'o', 'markersize': 3.5} if max_len <= 10 else {}
+            for key_name, lbl_txt, color_hex, ls_str, lw_val, alpha_val in series_specs:
+                y_max = []
+                for idx in range(max_len):
+                    vals_at_idx = []
+                    for d in fpi_hist.values():
+                        seq = d.get(key_name, [])
+                        if idx < len(seq):
+                            v = float(seq[idx])
+                            if np.isfinite(v) and v > 0.0:
+                                vals_at_idx.append(v)
+                    y_max.append(max(vals_at_idx) if vals_at_idx else np.nan)
+                if any(np.isfinite(y_max)):
+                    ax_fpi.plot(
+                        x_fpi, y_max,
+                        label=lbl_txt, color=color_hex, linestyle=ls_str,
+                        linewidth=lw_val, alpha=alpha_val, **fpi_marker
+                    )
+                    plotted_fpi = True
+            if fpi_tol_vis > 0.0:
+                ax_fpi.axhline(fpi_tol_vis, color="#111111", linestyle="--", linewidth=1.0, alpha=0.6, label=f"tol = {fpi_tol_vis:.1e}")
+            ax_fpi.set_yscale("log")
+            ax_fpi.set_xticks(x_fpi if max_len <= 15 else np.linspace(1, max_len, 10, dtype=int))
+            ax_fpi.legend(loc="upper right", fontsize=7.5, ncol=2)
+    if not plotted_fpi:
+        ax_fpi.text(0.5, 0.5, "FPI disabled or no FPI step yet", ha="center", va="center", transform=ax_fpi.transAxes, fontsize=9.5, color="#666666")
+    ax_fpi.set_title("FPI L2 convergence (max over nonlinear domains)", fontsize=11, fontweight='bold')
+    ax_fpi.set_xlabel("FPI iteration")
+    ax_fpi.set_ylabel(r"Relative $L_2$ error")
+    ax_fpi.grid(True, which="both", ls="--", alpha=0.25)
 
     fig.suptitle(f"Training process: Step {epoch}; FPI step {fpi_step}", fontsize=16)
     top_rect = max(0.95, 1.0 - 0.65 / float(fig_height))
@@ -827,6 +878,7 @@ def save_frame(
             ("18_interface_corner_damping_map", ax_if_damp, cbar_if_damp),
             ("19_task_timing_breakdown", ax_tbar, None),
             ("20_task_timing_history", ax_thist, None),
+            ("21_fpi_l2_convergence", ax_fpi, None),
         ] + subnetwork_axes_entries
         visualizer_instance.subplot_paths = _save_individual_subplots(
             fig, named_axes, visualizer_instance.output_directory, dpi=getattr(vis_cfg, 'subplot_dpi', 200)

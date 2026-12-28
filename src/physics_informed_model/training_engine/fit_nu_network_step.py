@@ -21,6 +21,7 @@ def fit_nu_network_step(training_manager_instance, domains_data, alpha_damping=N
     domains_dict = domains_data.get("domains", domains_data)
 
     targets_dict = {}
+    bh_residual_metrics = {}
     max_nu_diff = 0.0
 
     for key, data in domains_dict.items():
@@ -53,6 +54,13 @@ def fit_nu_network_step(training_manager_instance, domains_data, alpha_damping=N
 
                     diff_val = torch.max(torch.abs(nu_target_star - nu_old_star)).item()
                     max_nu_diff = max(max_nu_diff, diff_val)
+
+                    nu_old_clamped = torch.clamp(nu_old_star, min=1e-6)
+                    nu_bh_clamped = torch.clamp(nu_BH_star, min=1e-6)
+                    bh_residual_metrics[net_key] = {
+                        "bh_rel_l2_nu": FPIConvergenceTracker.relative_l2(nu_old_clamped, nu_bh_clamped),
+                        "bh_rel_l2_mu": FPIConvergenceTracker.relative_l2(1.0 / nu_old_clamped, 1.0 / nu_bh_clamped)
+                    }
                     targets_dict[net_key] = (pts.detach(), nu_target_star.detach())
 
     if not targets_dict:
@@ -81,7 +89,10 @@ def fit_nu_network_step(training_manager_instance, domains_data, alpha_damping=N
             nu_tgt_clamped = torch.clamp(nu_target_star, min=1e-6)
             mu_pred = 1.0 / nu_pred_star
             mu_tgt = 1.0 / nu_tgt_clamped
+            bh_info = bh_residual_metrics.get(k, {})
             training_manager_instance.last_nu_fit_metrics[k] = {
+                "bh_rel_l2_nu": float(bh_info.get("bh_rel_l2_nu", 0.0)),
+                "bh_rel_l2_mu": float(bh_info.get("bh_rel_l2_mu", 0.0)),
                 "net_rel_l2_nu": FPIConvergenceTracker.relative_l2(nu_pred_star, nu_tgt_clamped),
                 "net_rel_l2_mu": FPIConvergenceTracker.relative_l2(mu_pred, mu_tgt)
             }
