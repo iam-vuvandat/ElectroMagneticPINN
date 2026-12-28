@@ -1,3 +1,12 @@
+def _snapshot_model_state(model):
+    return {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+
+
+def _restore_model_state(model, state_cpu):
+    device = next(model.parameters()).device
+    model.load_state_dict({k: v.to(device) for k, v in state_cpu.items()})
+
+
 def execute_training_process(pinn_instance):
     if pinn_instance.pinn_architecture_instance is None:
         pinn_instance._build_system()
@@ -48,6 +57,12 @@ def execute_training_process(pinn_instance):
 
         initial_alpha_damp = float(getattr(t_cfg, 'fpi_initial_alpha_damping', 1.0))
         alpha_damp = float(getattr(t_cfg, 'fpi_alpha_damping', 0.3))
+        enable_backtracking = bool(getattr(t_cfg, 'fpi_enable_backtracking', True))
+        relaxation_decay = float(getattr(t_cfg, 'fpi_relaxation_decay', 0.6))
+        min_alpha_damp = float(getattr(t_cfg, 'fpi_min_alpha_damping', 0.1))
+        backtrack_ratio = float(getattr(t_cfg, 'fpi_backtrack_ratio', 1.15))
+        divergence_ratio = float(getattr(t_cfg, 'fpi_divergence_ratio', 2.0))
+        max_backtracks = max(1, int(getattr(t_cfg, 'fpi_max_backtracks', 3)))
         fpi_tol = float(getattr(t_cfg, 'fpi_tolerance', 1e-2))
         fpi_b_tol = float(getattr(t_cfg, 'fpi_b_tolerance', 1e-2))
         fpi_net_fit_tol = float(getattr(t_cfg, 'fpi_net_fit_tolerance', 1e-2))
@@ -80,13 +95,19 @@ def execute_training_process(pinn_instance):
             f"\nStage 1B: Fixed-point iteration outer loop (max {fpi_max_iters} iterations, "
             f"{epochs_per_fpi} epochs per iteration, metric: {fpi_metric_mode}, "
             f"tol: {fpi_tol:.2e}, b_tol: {fpi_b_tol:.2e}, patience: {fpi_patience}, "
+            f"backtracking: {enable_backtracking} (decay={relaxation_decay}, min_alpha={min_alpha_damp}), "
             f"learning rate: {fpi_lr_begin} to {fpi_lr_finish}, scheduler: {fpi_lr_scheduler})."
         )
         converged_streak = 0
+        adaptive_alpha_damp = alpha_damp
+        best_metric = float('inf')
+        best_fpi_step = 0
+        best_model_state = None
+        backtrack_count = 0
         for f_iter in range(fpi_max_iters):
             tm.current_fpi_step = f_iter + 1
-            current_alpha_damp = initial_alpha_damp if f_iter == 0 else alpha_damp
-            print(f"\nFixed-point iteration {f_iter + 1} of max {fpi_max_iters} (damping factor = {current_alpha_damp}).")
+            current_alpha_damp = initial_alpha_damp if f_iter == 0 else adaptive_alpha_damp
+            print(f"\nFixed-point iteration {f_iter + 1} of max {fpi_max_iters} (damping factor = {current_alpha_damp:.4f}).")
 
             if enable_fpi_l2 and getattr(tm, 'fpi_tracker', None) is not None:
                 tm.fpi_tracker.snapshot_before_fpi_step()
@@ -148,6 +169,9 @@ def execute_training_process(pinn_instance):
                     f"metric = {convergence_metric:.4e} < {fpi_tol:.4e}."
                 )
                 if converged_streak >= fpi_patience:
+                    best_metric = min(best_metric, convergence_metric)
+                    best_fpi_step = f_iter + 1
+                    best_model_state = _snapshot_model_state(tm.model)
                     print(
                         f"FPI converged early at iteration {f_iter + 1} "
                         f"(metric = {convergence_metric:.4e} < tolerance = {fpi_tol:.4e}, patience = {fpi_patience})."
@@ -155,6 +179,37 @@ def execute_training_process(pinn_instance):
                     break
             else:
                 converged_streak = 0
+
+            if f_iter == 0 or convergence_metric < best_metric:
+                best_metric = convergence_metric
+                best_fpi_step = f_iter + 1
+                best_model_state = _snapshot_model_state(tm.model)
+                backtrack_count = 0
+            elif enable_backtracking and best_model_state is not None:
+                is_diverged = convergence_metric > best_metric * divergence_ratio
+                should_backtrack = convergence_metric > best_metric * backtrack_ratio
+                if should_backtrack:
+                    backtrack_count += 1
+                    reason = (
+                        f"Severe divergence ({convergence_metric:.4e} > {divergence_ratio:.2f}x best {best_metric:.4e})"
+                        if is_diverged
+                        else f"Residual regression ({convergence_metric:.4e} > {backtrack_ratio:.2f}x best {best_metric:.4e})"
+                    )
+                    old_alpha = adaptive_alpha_damp
+                    adaptive_alpha_damp = max(min_alpha_damp, adaptive_alpha_damp * relaxation_decay)
+                    _restore_model_state(tm.model, best_model_state)
+                    print(
+                        f"--> [BACKTRACKING {backtrack_count}/{max_backtracks}] Reason: {reason}. "
+                        f"Rolled back to FPI step {best_fpi_step} (best metric = {best_metric:.4e}) "
+                        f"and decayed alpha_damping: {old_alpha:.4f} -> {adaptive_alpha_damp:.4f}."
+                    )
+                    if is_diverged and (backtrack_count >= max_backtracks or adaptive_alpha_damp <= min_alpha_damp):
+                        print(
+                            f"--> [TERMINATED] FPI stopped due to repeated divergence after {backtrack_count} backtrack(s). "
+                            f"Keeping best state from FPI step {best_fpi_step} (metric = {best_metric:.4e})."
+                        )
+                        break
+                    continue
 
             domains_data = tm.train_adam(
                 epochs=epochs_per_fpi,
@@ -165,6 +220,13 @@ def execute_training_process(pinn_instance):
                 lr_begin=fpi_lr_begin,
                 lr_finish=fpi_lr_finish,
                 lr_scheduler_type=fpi_lr_scheduler
+            )
+
+        if enable_backtracking and best_model_state is not None:
+            _restore_model_state(tm.model, best_model_state)
+            print(
+                f"FPI finished: restored best model state from FPI step {best_fpi_step} "
+                f"(best metric = {best_metric:.4e})."
             )
 
     if enable_fpi_l2 and getattr(tm, 'fpi_tracker', None) is not None:
