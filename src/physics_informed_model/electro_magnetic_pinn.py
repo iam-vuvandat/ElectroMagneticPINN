@@ -22,7 +22,11 @@ class ElectroMagneticPINN:
     def __init__(self):
         self.sampler_config = SimpleNamespace(
             dynamic_resampling=True,
-            resample_interval=100
+            resample_interval=100,
+            enable_adaptive_resampling=False,
+            adaptive_ratio=0.25,
+            adaptive_candidate_multiplier=3,
+            adaptive_power=1.0
         )
 
         self.training_config = SimpleNamespace(

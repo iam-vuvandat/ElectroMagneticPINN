@@ -49,7 +49,7 @@ def create_rect_polygon(center_x, center_y, width, height):
 def main():
     output_dir = Path(parent_directory) / "figure_square_core_rect_winding_split_hole"
     output_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_name = "toymodel2_split_hole_fpi_paper"
+    checkpoint_name = "toymodel2_split_hole_rad_slim_fpi"
 
     outer_side = 0.020
     inner_side = 0.012
@@ -82,7 +82,7 @@ def main():
     core_material_name = "steel_1008"
     coil_material_name = "copper"
 
-    print("Step 1 of 4: Setting up Pure XPINN model with dedicated 'air_hole' sub-network (auto_scale=source, PCGrad=True, FPI=on).")
+    print("Step 1 of 4: Setting up Pure XPINN (split-hole, slim nets, sparse points + per-domain RAD, auto_scale=source, PCGrad=True, FPI+backtracking).")
     pinn_model = ElectroMagneticPINN()
     sim_domain = pinn_model.simulation_domain_engine_instance
 
@@ -97,11 +97,15 @@ def main():
     sim_domain.y_boundaries_tuple = (-0.020, 0.020)
 
     sim_domain.boundary.physics_config.potential_value = 0.0
-    sim_domain.boundary.training_config.number_of_boundary_points = 6000
+    sim_domain.boundary.training_config.number_of_boundary_points = 2000
     sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
     pinn_model.sampler_config.dynamic_resampling = True
-    pinn_model.sampler_config.resample_interval = 100
+    pinn_model.sampler_config.resample_interval = 200
+    pinn_model.sampler_config.enable_adaptive_resampling = True
+    pinn_model.sampler_config.adaptive_ratio = 0.25
+    pinn_model.sampler_config.adaptive_candidate_multiplier = 3
+    pinn_model.sampler_config.adaptive_power = 1.0
 
     pinn_model.visualization_config.active = True
     pinn_model.visualization_config.display_colab_frames = True
@@ -128,6 +132,8 @@ def main():
     pinn_model.training_config.fpi_tolerance = 1e-2
     pinn_model.training_config.fpi_b_tolerance = 1e-2
     pinn_model.training_config.fpi_patience = 2
+    pinn_model.training_config.fpi_enable_backtracking = True
+    pinn_model.training_config.fpi_relaxation_decay = 0.5
     pinn_model.training_config.enable_fpi_l2_evaluation = True
     pinn_model.training_config.fpi_eval_points_per_domain = 3000
     pinn_model.training_config.fpi_convergence_metric = "bh_mu_r"
@@ -175,8 +181,8 @@ def main():
     iron_core.training_config.interface_bn_weight = 1.0
     iron_core.training_config.interface_ht_weight = 1.0
     iron_core.training_config.sampling_density_multiplier = 1.0
-    iron_core.training_config.number_of_interior_points = 5000
-    iron_core.training_config.number_of_surface_points = 5000
+    iron_core.training_config.number_of_interior_points = 4000
+    iron_core.training_config.number_of_surface_points = 4000
 
     iron_core.network_config.hidden_layers = 4
     iron_core.network_config.hidden_neurons = 128
@@ -186,11 +192,11 @@ def main():
     iron_core.network_config.fourier_mapping_size = 128
 
     iron_core.nu_network_config.hidden_layers = 4
-    iron_core.nu_network_config.hidden_neurons = 128
+    iron_core.nu_network_config.hidden_neurons = 64
     iron_core.nu_network_config.activation_function = nn.Tanh()
     iron_core.nu_network_config.fourier_features = True
     iron_core.nu_network_config.fourier_sigma = 1.2
-    iron_core.nu_network_config.fourier_mapping_size = 128
+    iron_core.nu_network_config.fourier_mapping_size = 64
     iron_core.build_domain()
     print(f"Domain 'iron_core' section area: {iron_core.section_area:.6e} m^2 (limb thickness: {limb_thickness:.6e} m).")
 
@@ -214,15 +220,15 @@ def main():
     air_hole.training_config.interface_bn_weight = 1.0
     air_hole.training_config.interface_ht_weight = 1.0
     air_hole.training_config.sampling_density_multiplier = 1.0
-    air_hole.training_config.number_of_interior_points = 9000
+    air_hole.training_config.number_of_interior_points = 1500
     air_hole.training_config.number_of_surface_points = 0
 
-    air_hole.network_config.hidden_layers = 4
-    air_hole.network_config.hidden_neurons = 128
+    air_hole.network_config.hidden_layers = 3
+    air_hole.network_config.hidden_neurons = 32
     air_hole.network_config.activation_function = nn.Tanh()
     air_hole.network_config.fourier_features = True
     air_hole.network_config.fourier_sigma = 1.2
-    air_hole.network_config.fourier_mapping_size = 128
+    air_hole.network_config.fourier_mapping_size = 32
     air_hole.build_domain()
     print(f"Domain 'air_hole' section area: {air_hole.section_area:.6e} m^2.")
 
@@ -245,15 +251,15 @@ def main():
         coil_dom.training_config.interface_bn_weight = 1.0
         coil_dom.training_config.interface_ht_weight = 1.0
         coil_dom.training_config.sampling_density_multiplier = 1.0
-        coil_dom.training_config.number_of_interior_points = 4000
-        coil_dom.training_config.number_of_surface_points = 4000
+        coil_dom.training_config.number_of_interior_points = 1500
+        coil_dom.training_config.number_of_surface_points = 2000
 
-        coil_dom.network_config.hidden_layers = 4
-        coil_dom.network_config.hidden_neurons = 128
+        coil_dom.network_config.hidden_layers = 3
+        coil_dom.network_config.hidden_neurons = 32
         coil_dom.network_config.activation_function = nn.Tanh()
         coil_dom.network_config.fourier_features = True
         coil_dom.network_config.fourier_sigma = 1.2
-        coil_dom.network_config.fourier_mapping_size = 128
+        coil_dom.network_config.fourier_mapping_size = 32
         coil_dom.build_domain()
         print(f"Domain '{c_name}' section area: {coil_dom.section_area:.6e} m^2, current density Jz: {coil_dom.current_density:.6e} A/m^2.")
 
@@ -267,15 +273,15 @@ def main():
     bg_domain.training_config.interface_bn_weight = 1.0
     bg_domain.training_config.interface_ht_weight = 1.0
     bg_domain.training_config.sampling_density_multiplier = 1.0
-    bg_domain.training_config.number_of_interior_points = 9000
+    bg_domain.training_config.number_of_interior_points = 4000
     bg_domain.training_config.number_of_surface_points = 0
 
     bg_domain.network_config.hidden_layers = 4
-    bg_domain.network_config.hidden_neurons = 128
+    bg_domain.network_config.hidden_neurons = 64
     bg_domain.network_config.activation_function = nn.Tanh()
     bg_domain.network_config.fourier_features = True
     bg_domain.network_config.fourier_sigma = 1.2
-    bg_domain.network_config.fourier_mapping_size = 128
+    bg_domain.network_config.fourier_mapping_size = 64
 
     pinn_model.update_electromagnetic_pinn()
 

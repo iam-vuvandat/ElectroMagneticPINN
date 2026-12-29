@@ -1,3 +1,6 @@
+from training_engine.adaptive_resample import apply_per_domain_rad
+
+
 def _snapshot_model_state(model):
     return {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
 
@@ -12,9 +15,12 @@ def execute_training_process(pinn_instance):
         pinn_instance._build_system()
 
     def resample_data_fn():
-        return pinn_instance.collocation_sampler_instance.generate_all_domain_points()
+        new_data = pinn_instance.collocation_sampler_instance.generate_all_domain_points()
+        if getattr(pinn_instance.sampler_config, 'enable_adaptive_resampling', False):
+            new_data = apply_per_domain_rad(pinn_instance, new_data)
+        return new_data
 
-    domains_data = resample_data_fn()
+    domains_data = pinn_instance.collocation_sampler_instance.generate_all_domain_points()
     t_cfg = pinn_instance.training_config
     tm = pinn_instance.training_manager_instance
 
